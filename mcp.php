@@ -30,12 +30,12 @@ if (function_exists('set_time_limit')) {
     @set_time_limit(120);
 }
 
-require __DIR__ . '/lib/LastFm.php';
-require __DIR__ . '/lib/Widgets.php';
-require __DIR__ . '/lib/WidgetCache.php';
-require __DIR__ . '/lib/WidgetRegistry.php';
-require __DIR__ . '/lib/LibrarySync.php';
-require __DIR__ . '/lib/Mcp.php';
+require_once __DIR__ . '/lib/LastFm.php';
+require_once __DIR__ . '/lib/Widgets.php';
+require_once __DIR__ . '/lib/WidgetCache.php';
+require_once __DIR__ . '/lib/WidgetRegistry.php';
+require_once __DIR__ . '/lib/LibrarySync.php';
+require_once __DIR__ . '/lib/Mcp.php';
 
 header('Content-Type: application/json');
 

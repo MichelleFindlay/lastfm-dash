@@ -57,6 +57,7 @@ const ICONS = [
     'mic-2'         => '<path d="m11 7.601-5.994 8.19a1 1 0 0 0 .1 1.298l.817.818a1 1 0 0 0 1.314.087L15.09 12"/><path d="M16.5 21.174C15.5 20.5 14.372 20 13 20c-2.058 0-3.928 2.356-6 2-2.072-.356-2.775-3.369-1.5-4.5"/><circle cx="16" cy="7" r="5"/>',
     'disc'          => '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="2"/>',
     'music'         => '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+    'sparkles'      => '<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/><path d="M4 17v2"/><path d="M5 18H3"/>',
     'calendar-days' => '<path d="M8 2v3"/><path d="M16 2v3"/><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M8 13h.01"/><path d="M12 13h.01"/><path d="M16 13h.01"/><path d="M8 17h.01"/><path d="M12 17h.01"/><path d="M16 17h.01"/>',
 ];
 
@@ -94,6 +95,7 @@ $config += [
     'obscure_artist_sample' => 200,
     'library_backfill_pages_per_run' => 20,
     'library_tag_backfill_per_run'   => 50,
+    'release_year_lookups_per_run'   => 40,
 
     // Which timeframe each period-picker panel shows on page load:
     // all_time | this_year | this_month | this_week | today
@@ -245,7 +247,47 @@ $widgetDefs = [
     ['id' => 'bpm', 'icon' => 'heart-pulse', 'title' => 'BPM Average', 'teaser' => 'Your heart rate, if music were a pulse'],
     ['id' => 'before_famous', 'icon' => 'sprout', 'title' => 'Before They Were Famous', 'teaser' => 'Your favourites ' . (($lastfm !== null && !$lastfm->hasKey() && !empty($importSources)) ? 'ListenBrainz' : 'Last.fm') . " listeners haven't caught onto yet"],
     ['id' => 'obscurity', 'icon' => 'telescope', 'title' => 'Obscurity Index', 'teaser' => 'How mainstream your top artists really are, by the numbers'],
+    ['id' => 'decade_mix', 'icon' => 'disc', 'title' => 'Decade Mix', 'teaser' => "Which decades your last 30 days' music came from"],
+    ['id' => 'on_this_day', 'icon' => 'calendar-days', 'title' => 'On This Day', 'teaser' => "What you were playing on today's date in years gone by"],
+    ['id' => 'forgotten', 'icon' => 'music', 'title' => 'Forgotten Favourites', 'teaser' => "Songs you used to love but haven't played in months"],
+    ['id' => 'genre_drift', 'icon' => 'trending-up', 'title' => 'Genre Drift', 'teaser' => 'How your top genres shifted month by month this past year'],
 ];
+
+$wrappedNow = new DateTime('now', LastFm::resolveTimezone($config['timezone'] ?? ''));
+$wrappedYear = (int) $wrappedNow->format('Y');
+
+// Wrapped season: the banner only appears from 1 December until New Year.
+$wrappedSeason = (int) $wrappedNow->format('n') === 12;
+
+// Within it, Wrapped is only offered once the local history reaches 1 January of this
+// year (see LibrarySync::coveredYears()); until then the banner says it's
+// still being generated and how far back the import has got.
+$wrappedReady = false;
+$wrappedStatus = '';
+$wrappedTz = LastFm::resolveTimezone($config['timezone'] ?? '');
+$wrappedYears = isset($library) ? $library->coveredYears($wrappedTz) : [];
+
+// Finished years stay viewable all year round, from a card in the widget
+// grid: the latest one the history covers (the year picker reaches the rest).
+$wrappedPastYear = null;
+foreach ($wrappedYears as $y) {
+    if ($y < $wrappedYear) {
+        $wrappedPastYear = $y;
+        break;
+    }
+}
+
+if ($wrappedSeason && isset($library)) {
+    $wrappedReady = in_array($wrappedYear, $wrappedYears, true);
+    if (!$wrappedReady) {
+        $coverage = $library->coverage();
+        $wrappedStatus = !empty($coverage['scrobble_count']) && $coverage['backfill_before'] !== null
+            ? 'Importing your listening history: back to '
+                . (new DateTime('@' . $coverage['backfill_before']))->setTimezone($wrappedTz)->format('j F Y')
+                . ' so far. It\'ll be ready once it reaches 1 January.'
+            : 'Waiting for cron.php to start importing your listening history. It\'ll be ready once it reaches 1 January.';
+    }
+}
 
 $uiPeriodLabels = [
     'all_time'   => 'All Time',
@@ -733,6 +775,26 @@ if (!empty($config['github_repo'])) {
     </section>
 
     <?php if (!$needsSetup): ?>
+        <?php if ($wrappedReady): ?>
+        <button type="button" class="wrapped-launch" data-wrapped-open>
+            <?= renderIcon('sparkles', 'wrapped-launch-icon') ?>
+            <span class="wrapped-launch-text">
+                <span class="wrapped-launch-title">Your <?= $wrappedYear ?> Wrapped is ready</span>
+                <span class="wrapped-launch-teaser">Your year in music: top artists, songs, genres, decades and more</span>
+            </span>
+            <span class="wrapped-launch-cta" aria-hidden="true">Play &rsaquo;</span>
+        </button>
+        <?php elseif ($wrappedSeason): ?>
+        <div class="wrapped-launch wrapped-pending" role="status">
+            <?= renderIcon('sparkles', 'wrapped-launch-icon') ?>
+            <span class="wrapped-launch-text">
+                <span class="wrapped-launch-title">Your <?= $wrappedYear ?> Wrapped is still being generated</span>
+                <span class="wrapped-launch-teaser"><?= e($wrappedStatus) ?></span>
+            </span>
+            <span class="wrapped-launch-cta wrapped-pending-badge" aria-hidden="true"><span class="wrapped-pending-dot"></span>Generating</span>
+        </div>
+        <?php endif; ?>
+
         <div class="widget-grid">
             <?php foreach ($widgetDefs as $w): ?>
                 <button type="button" class="widget-card" data-widget-id="<?= e($w['id']) ?>">
@@ -741,6 +803,13 @@ if (!empty($config['github_repo'])) {
                     <span class="widget-card-teaser"><?= e($w['teaser']) ?></span>
                 </button>
             <?php endforeach; ?>
+            <?php if (!$wrappedReady && $wrappedPastYear !== null): ?>
+                <button type="button" class="widget-card" data-wrapped-open data-wrapped-year="<?= $wrappedPastYear ?>">
+                    <?= renderIcon('sparkles', 'widget-card-icon') ?>
+                    <span class="widget-card-title">Your <?= $wrappedPastYear ?> Wrapped</span>
+                    <span class="widget-card-teaser">Look back at your year in music, or any year before it</span>
+                </button>
+            <?php endif; ?>
         </div>
 
         <div class="modal-overlay" data-modal-overlay hidden>
@@ -749,6 +818,23 @@ if (!empty($config['github_repo'])) {
                 <div class="modal-body" data-modal-body></div>
             </div>
         </div>
+
+        <?php if ($wrappedReady || $wrappedPastYear !== null): ?>
+        <div class="wrapped-overlay" data-wrapped hidden>
+            <div class="wrapped-stage" role="dialog" aria-modal="true" aria-label="Year in Review">
+                <div class="wrapped-progress" data-wrapped-progress></div>
+                <button type="button" class="wrapped-close" data-wrapped-close aria-label="Close">&times;</button>
+                <button type="button" class="wrapped-sound" data-wrapped-sound aria-pressed="true" title="30-second previews from Deezer">Sound on</button>
+                <div class="wrapped-slides" data-wrapped-slides aria-live="polite"></div>
+                <button type="button" class="wrapped-nav wrapped-prev" data-wrapped-prev aria-label="Previous slide">&lsaquo;</button>
+                <button type="button" class="wrapped-nav wrapped-next" data-wrapped-next aria-label="Next slide">&rsaquo;</button>
+                <div class="wrapped-export" data-wrapped-export hidden>
+                    <button type="button" class="wrapped-export-btn" data-wrapped-save-one>Save slide</button>
+                    <button type="button" class="wrapped-export-btn" data-wrapped-save-all>Save all slides</button>
+                </div>
+            </div>
+        </div>
+        <?php endif; ?>
     <?php endif; ?>
 
     <section class="panel panel-wide">

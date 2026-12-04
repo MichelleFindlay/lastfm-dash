@@ -18,6 +18,11 @@ class Mcp
         'bpm'             => 'Average tempo across a sample of your top tracks, sourced from Deezer since scrobble services have no tempo data of their own.',
         'before_famous'   => 'Your top artists with the lowest current global listener counts (Last.fm, or ListenBrainz when no Last.fm API key is set), verified against Spotify when configured.',
         'obscurity'       => 'Average/median global listener count (Last.fm, or ListenBrainz when no Last.fm API key is set) across your top artists — how mainstream your taste really is.',
+        'on_this_day'     => "On This Day: what you played on today's date in each earlier year — that day's top track (with artist and plays), top artist and total plays, newest year first. From the local scrobble history; 'complete' says whether all of it is imported yet.",
+        'forgotten'       => "Forgotten Favourites: tracks with 20+ plays that haven't been played in about six months, most-played first, with when each was last played and the month it peaked. From the local scrobble history; 'complete' says whether all of it is imported yet.",
+        'genre_drift'     => "Genre Drift: your top genres month by month over the last 12 months (each month's segments are shares of its tagged plays, with 'coverage' = % of that month's plays whose artist has cached genre tags), plus the biggest one-month 'phase' where a genre ran well above its usual share.",
+        'decade_mix'      => "Decade Mix: which decades the music you played in the last 30 days was released in, weighted by plays, plus the share released this calendar year (ref_year_pct). Uses original release years looked up gradually by cron, so coverage is reported too.",
+        'release_years'   => "Time Machine: which decades your music comes from, weighted by plays — average release year, per-decade share with each decade's most-played track, and your oldest tracks. Uses original release years (MusicBrainz first), looked up gradually by cron, so coverage is reported too.",
     ];
 
     private const PERIODS = ['all_time', 'this_year', 'this_month', 'this_week', 'today'];
@@ -91,6 +96,16 @@ class Mcp
                 ],
             ],
             [
+                'name'        => 'year_in_review',
+                'description' => 'A "Wrapped"-style summary of one calendar year: estimated minutes, top artists/tracks/genres, new artists discovered, release-decade profile and listening age, busiest month and day, longest daily streak, most-repeated track in a day, biggest obsession (most plays of one track in a single week), first and last track of the year, late-night anthem (midnight–4am), song of each season, most loyal artist (most different months), comeback artist (back after a year or more away), the top artist\'s top three songs, a comparison with the previous year, time-of-day habits and a listening personality. Built from the local scrobble history; "years" in the result lists which years are available.',
+                'inputSchema' => [
+                    'type'       => 'object',
+                    'properties' => [
+                        'year' => ['type' => 'integer', 'description' => 'Calendar year, e.g. 2025. Defaults to the latest available year (normally the current one, so far).'],
+                    ],
+                ],
+            ],
+            [
                 'name'        => 'lifetime_stats',
                 'description' => 'Lifetime account totals: scrobble count, unique artist/album/track counts, average scrobbles per day, member-since date.',
                 'inputSchema' => ['type' => 'object', 'properties' => new stdClass()],
@@ -154,6 +169,13 @@ class Mcp
                 return $this->genreBreakdown($args);
             case 'lifetime_stats':
                 return LastFm::formatLifetimeStats($this->lastfm->getInfo());
+            case 'year_in_review':
+                // Same cache entries widgets.php uses, so the default year is
+                // usually already pre-warmed by cron.php.
+                $params = isset($args['year']) ? ['id' => 'wrapped', 'year' => (string) (int) $args['year']] : ['id' => 'wrapped'];
+                $_GET = $params;
+
+                return WidgetCache::remember('wrapped', $params, 900, $this->handlers['wrapped']);
             default:
                 throw new InvalidArgumentException('Unknown tool: ' . $name);
         }

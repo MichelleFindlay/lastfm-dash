@@ -39,6 +39,33 @@ album art.
   to Spotify's own genre vocabulary if Spotify credentials are configured
   (see "Genre verification" below), and a "Show: all / above 1% / 2% / 5%"
   dropdown keeps a long genre list from making the page too tall.
+- **Wrapped (Year in Review)** — a full-screen, story-style run through any
+  calendar year your local history covers (pick the year on the first
+  slide): the first and last song you played that year, estimated
+  minutes listened, top artists and songs with artwork
+  (with your three favourite songs by your top artist), your biggest
+  obsession (most plays of one song in a single week), your late-night
+  anthem (most played between midnight and 4am), the song of each season,
+  top genres, how many artists you discovered that year, your comeback
+  artist (back after a year or more away) and most loyal artist (played in
+  the most different months), the average age
+  and decade spread of the music you played, your "listening age" (the
+  age of someone whose teenage years match the five years of releases you
+  played most), your biggest month and day,
+  longest daily listening streak, the song you had on repeat, your
+  time-of-day habits, a listening "personality", a side-by-side with the
+  previous year, and a summary card to finish. Seasons use
+  northern-hemisphere names unless `'hemisphere' => 'south'` is set in
+  config.php. Discoveries and the comeback artist only appear once your
+  whole history is imported. **Save slide** / **Save all slides** download each slide as a
+  1080×1920 PNG (story-sized, ready to share). The
+  song slides play a 30-second preview from Deezer (free, no key), with a
+  Sound on/off switch that's remembered; the page's security policy
+  allows audio from Deezer's CDN (`*.dzcdn.net`) and nowhere else. Tap/click or swipe through, or use the arrow keys. Built from the
+  local library snapshot, so it needs "Local library sync" to have reached
+  1 January of that year (the year in progress works too, so far). The
+  "your year is ready" banner only appears in December; the rest of the
+  year, a card in the widget grid opens the latest finished year.
 - **Lifetime Stats** — total scrobbles, unique artists/albums/tracks, average
   scrobbles per day, member-since date. Refreshes every 15 minutes.
 - **Insight widgets** — click-through popups built from real Last.fm (and,
@@ -66,6 +93,22 @@ album art.
     your top artists (shares Before They Were Famous's filtering-out of
     multi-artist scrobble credits like "Artist A, Artist B & Artist C",
     which Last.fm otherwise treats as one low-listener "artist")
+  - **Decade Mix** — which decades the music you played in the last 30 days
+    was released in, and how much of it came out this year (uses the
+    release years below)
+  - **On This Day** — what you were playing on today's date in each
+    earlier year: that day's top song (with artwork) and artist, and how
+    many plays
+  - **Forgotten Favourites** — songs you've played 20+ times but not in
+    the last six months, with when you last heard each and the month it
+    peaked; hover or tap one for Spotify / YouTube Music links
+  - **Genre Drift** — your top genres month by month over the last 12
+    months as stacked bars, calling out any month where one genre ran well
+    above its usual share (a "phase"). Uses the same cached genre tags as
+    Genre Breakdown, so months whose artists aren't tagged yet show faded
+
+    These three read the local library snapshot (see "Local library sync")
+    and use whatever has been imported so far.
 - **Self-update check** — the footer compares the installed version against
   the latest GitHub release and links to it when an update is available.
 - **Security headers** — every page and endpoint sends HSTS, a nonce-based
@@ -78,7 +121,8 @@ album art.
 - **MCP server** (optional) — lets an AI client (Claude, ChatGPT/OpenAI, or
   anything else speaking MCP) query this account's data directly: full
   listening history with real dates/times, top artists/tracks/genres for
-  any period, currently/previously playing, and every insight widget. See
+  any period, currently/previously playing, a Year in Review for any
+  covered year, and every insight widget. See
   "MCP server" below.
 
 ## Requirements
@@ -179,6 +223,30 @@ covering every artist you've ever scrobbled in one request.
 
 This runs automatically as part of `cron.php` (see "Background cache
 warming" above) — there's nothing extra to schedule.
+
+### Release years
+
+Scrobbles don't record when a song came out, so Wrapped's decades and
+listening age slides, the Decade Mix widget (and the MCP server's
+`widget_release_years` tool) rely on a third paced job that looks up each track's
+**original** release year and stores it in `cache/release_years.json`:
+
+1. **MusicBrainz** (free, no key): the earliest release date across every
+   recording of that song by that artist. Because it's the earliest, a
+   remaster or a "Greatest Hits" release still counts as the original year:
+   "Dreams - 2004 Remaster" is 1977.
+2. **Spotify** (if configured), skipping compilation albums, then **Apple
+   Music**: only when MusicBrainz has no date. Both can return a
+   remaster's year, which is why they're only fallbacks.
+
+MusicBrainz allows about one request a second, so each run looks up
+`release_year_lookups_per_run` tracks (default 40, about 45 seconds) and
+stops after 90 seconds whatever happens. This year's most-played tracks go
+first, then everything else by all-time plays. A track no source knows is
+tried again after 30 days. The cron summary line reports progress
+("release years: +40 looked up this run, 1,234 known, 5,678 still to look
+up"). Year-based stats only appear once enough of the relevant plays have a
+known year (at least 20%), and they say how much they're based on.
 
 ## Importing from ListenBrainz / Libre.fm (optional)
 
@@ -317,7 +385,8 @@ listening history through this endpoint.
 | `top_artists` / `top_tracks` | Ranked by play count for a period (`all_time`/`this_year`/`this_month`/`this_week`/`today`) |
 | `genre_breakdown` | Genre percentages for a period, optionally Spotify-verified |
 | `lifetime_stats` | Scrobble/artist/album/track totals, average per day, member since |
-| `widget_*` | One tool per insight widget (`widget_listening_clock`, `widget_distance`, `widget_bpm`, `widget_before_famous`, etc.) |
+| `year_in_review` | Wrapped-style summary of a calendar year (optional `year`, defaults to the latest covered one) |
+| `widget_*` | One tool per insight widget (`widget_listening_clock`, `widget_distance`, `widget_bpm`, `widget_before_famous`, `widget_decade_mix`, `widget_on_this_day`, `widget_forgotten`, `widget_genre_drift`, `widget_release_years`, etc.) |
 
 `list_scrobbles`, `top_artists`, and `top_tracks` read from the local
 library snapshot (see "Local library sync" above) when it covers the

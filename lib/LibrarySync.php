@@ -664,6 +664,147 @@ class LibrarySync
     }
 
     /**
+     * Every scrobble in [$sinceUnix, $untilUnix] as [artist, track,
+     * timestamp], in no particular order — for whole-period analysis (Year
+     * in Review) where rawScrobbles()' sort and limit would only get in the
+     * way. Null if the snapshot doesn't reach back to $sinceUnix yet.
+     *
+     * @return array<int, array{0:string, 1:string, 2:int}>|null
+     */
+    public function scrobblesInRange(int $sinceUnix, int $untilUnix): ?array
+    {
+        $state = $this->load();
+        if (!$this->covers($state, $sinceUnix)) {
+            return null;
+        }
+
+        $matches = [];
+        foreach ($state['scrobbles'] as $s) {
+            if ($s[2] >= $sinceUnix && $s[2] <= $untilUnix) {
+                $matches[] = [$s[0], $s[1], $s[2]];
+            }
+        }
+
+        return $matches;
+    }
+
+    /**
+     * The earliest scrobble of every artist (keyed case-insensitively) —
+     * what "a new artist this year" is measured against. Null until the full
+     * history is backfilled, since before then an artist's real first play
+     * might simply not have been imported yet.
+     *
+     * @return array<string, int>|null lowercased artist name => unix timestamp
+     */
+    public function firstPlayByArtist(): ?array
+    {
+        $state = $this->load();
+        if (!$this->fullyBackfilled($state)) {
+            return null;
+        }
+
+        $first = [];
+        foreach ($state['scrobbles'] as $s) {
+            $key = function_exists('mb_strtolower') ? mb_strtolower($s[0], 'UTF-8') : strtolower($s[0]);
+            if (!isset($first[$key]) || $s[2] < $first[$key]) {
+                $first[$key] = $s[2];
+            }
+        }
+
+        return $first;
+    }
+
+    /**
+     * Every artist's plays before $beforeUnix and when they last played them
+     * before it (keyed case-insensitively) — what a "comeback" this year is
+     * measured against. Null until the full history is backfilled, since an
+     * artist's older plays might not have been imported yet.
+     *
+     * @return array<string, array{0:int, 1:int}>|null lowercased artist => [plays, last unix timestamp]
+     */
+    public function artistHistoryBefore(int $beforeUnix): ?array
+    {
+        $state = $this->load();
+        if (!$this->fullyBackfilled($state)) {
+            return null;
+        }
+
+        $history = [];
+        foreach ($state['scrobbles'] as $s) {
+            if ($s[2] >= $beforeUnix) {
+                continue;
+            }
+            $key = function_exists('mb_strtolower') ? mb_strtolower($s[0], 'UTF-8') : strtolower($s[0]);
+            if (!isset($history[$key])) {
+                $history[$key] = [0, 0];
+            }
+            $history[$key][0]++;
+            $history[$key][1] = max($history[$key][1], $s[2]);
+        }
+
+        return $history;
+    }
+
+    /**
+     * Calendar years (in $tz) the snapshot covers from 1 January onward,
+     * newest first — the years a Year in Review can honestly be built for.
+     * The current year counts once its 1 January is covered, even though
+     * it isn't over yet.
+     *
+     * @return int[]
+     */
+    public function coveredYears(DateTimeZone $tz): array
+    {
+        $state = $this->load();
+        if (empty($state['scrobbles'])) {
+            return [];
+        }
+
+        $firstTs = min(array_column($state['scrobbles'], 2));
+        $firstYear = (int) (new DateTime('@' . $firstTs))->setTimezone($tz)->format('Y');
+        $currentYear = (int) (new DateTime('now', $tz))->format('Y');
+
+        $years = [];
+        for ($y = $currentYear; $y >= $firstYear; $y--) {
+            // The year of your very first scrobble counts once everything is
+            // backfilled, even though 1 January itself predates it.
+            $jan1 = (new DateTime($y . '-01-01', $tz))->getTimestamp();
+            if ($this->covers($state, $y === $firstYear ? 0 : $jan1)) {
+                $years[] = $y;
+            }
+        }
+
+        return $years;
+    }
+
+    /**
+     * Distinct [artist, track] pairs in the order release years should be
+     * looked up: this year's most-played first (so the current Year in
+     * Review fills in soonest), then everything else by all-time plays.
+     *
+     * @return array<int, array{0:string, 1:string}>
+     */
+    public function tracksByImportance(DateTimeZone $tz): array
+    {
+        $yearStart = self::periodStart('this_year', $tz);
+        $counts = [];
+        foreach ($this->load()['scrobbles'] as [$artist, $name, $ts]) {
+            $key = $artist . "\x01" . $name;
+            if (!isset($counts[$key])) {
+                $counts[$key] = [$artist, $name, 0, 0];
+            }
+            $counts[$key][2]++;
+            if ($ts >= $yearStart) {
+                $counts[$key][3]++;
+            }
+        }
+
+        usort($counts, fn($a, $b) => [$b[3], $b[2]] <=> [$a[3], $a[2]]);
+
+        return array_map(fn($c) => [$c[0], $c[1]], $counts);
+    }
+
+    /**
      * Snapshot status — how far back local history reaches and whether
      * it's fully caught up — so a caller can honestly report why a query
      * came back empty or unavailable rather than silently doing so.

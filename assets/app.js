@@ -669,6 +669,10 @@
         bpm: "BPM Average",
         before_famous: "Before They Were Famous",
         obscurity: "Obscurity Index",
+        decade_mix: "Decade Mix",
+        on_this_day: "On This Day",
+        forgotten: "Forgotten Favourites",
+        genre_drift: "Genre Drift",
     };
 
     var WIDGET_RENDERERS = {
@@ -680,6 +684,10 @@
         bpm: renderBpm,
         before_famous: renderBeforeFamous,
         obscurity: renderObscurity,
+        decade_mix: renderDecadeMix,
+        on_this_day: renderOnThisDay,
+        forgotten: renderForgotten,
+        genre_drift: renderGenreDrift,
     };
 
     function renderWidget(id, data) {
@@ -687,7 +695,7 @@
         modalBody.appendChild(el("h3", "widget-title", WIDGET_TITLES[id] || ""));
 
         if (!data || data.available === false) {
-            modalBody.appendChild(el("div", "widget-empty", "Not enough listening history yet — check back after a few more scrobbles."));
+            modalBody.appendChild(el("div", "widget-empty", (data && data.reason) || "Not enough listening history yet — check back after a few more scrobbles."));
             return;
         }
 
@@ -917,6 +925,159 @@
         modalBody.appendChild(el("div", "widget-subtext",
             "Average " + data.avg_listeners.toLocaleString() + " " + (data.listener_source || "Last.fm") + " listeners across " + data.sample_size + " top artists"));
         modalBody.appendChild(el("div", "widget-subtext", data.label));
+    }
+
+    function renderDecadeMix(data) {
+        modalBody.appendChild(el("div", "widget-headline", "Mostly the " + data.top_decade));
+        modalBody.appendChild(el("div", "widget-subtext",
+            "Your last " + data.days + " days of listening, by when each song was first released. Average release year: " + data.avg_year + "."));
+        modalBody.appendChild(buildDecadeBars(data.decades));
+        var stats = el("ul", "distance-list");
+        [
+            [data.ref_year_pct + "%", "released this year (" + data.ref_year + ")"],
+            [data.avg_age + " years", "the average age of a song you played"],
+        ].forEach(function (row) {
+            var li = document.createElement("li");
+            li.appendChild(el("span", null, row[1]));
+            li.appendChild(el("span", "distance-count", row[0]));
+            stats.appendChild(li);
+        });
+        modalBody.appendChild(stats);
+        modalBody.appendChild(el("div", "widget-subtext",
+            "Based on the " + data.coverage + "% of plays with a known release year. More are looked up on every cron run."));
+    }
+
+    function historyThumb(url) {
+        var box = el("span", "history-thumb");
+        if (url) {
+            var img = document.createElement("img");
+            img.src = url;
+            img.alt = "";
+            img.loading = "lazy";
+            img.addEventListener("error", function () { img.remove(); });
+            box.appendChild(img);
+        }
+        return box;
+    }
+
+    function renderOnThisDay(data) {
+        modalBody.appendChild(el("div", "widget-headline", data.date_label));
+        modalBody.appendChild(el("div", "widget-subtext", "What you were playing on this date in earlier years."));
+        var list = el("ul", "history-list");
+        data.years.forEach(function (y) {
+            var li = el("li", "history-row");
+            var when = el("div", "history-when");
+            when.appendChild(el("div", "history-year", String(y.year)));
+            when.appendChild(el("div", "history-ago", y.years_ago === 1 ? "1 year ago" : y.years_ago + " years ago"));
+            li.appendChild(when);
+            li.appendChild(historyThumb(y.track.art));
+            var text = el("div", "history-text");
+            text.appendChild(el("div", "history-name", y.track.name));
+            text.appendChild(el("div", "history-meta", y.track.artist + " · " + y.track.plays + (y.track.plays === 1 ? " play" : " plays")));
+            text.appendChild(el("div", "history-meta",
+                y.weekday + ": " + y.plays + (y.plays === 1 ? " scrobble" : " scrobbles") + ", mostly " + y.artist.name));
+            li.appendChild(text);
+            list.appendChild(li);
+        });
+        modalBody.appendChild(list);
+        if (!data.complete) {
+            modalBody.appendChild(el("div", "widget-subtext", "Your full history is still being imported, so earlier years may be missing."));
+        }
+    }
+
+    function renderForgotten(data) {
+        modalBody.appendChild(el("div", "widget-subtext",
+            "Songs you've played " + data.min_plays + "+ times but not in the last six months. Hover or tap one for listening links."));
+        var list = el("ul", "history-list");
+        data.tracks.forEach(function (t) {
+            var li = el("li", "history-row");
+            li.setAttribute("data-listen-row", "");
+            li.setAttribute("data-artist", t.artist);
+            li.setAttribute("data-track", t.name);
+            li.appendChild(historyThumb(t.art));
+            var text = el("div", "history-text");
+            text.appendChild(el("div", "history-name", t.name));
+            text.appendChild(el("div", "history-meta", t.artist + " · " + t.plays + " plays"));
+            text.appendChild(el("div", "history-meta",
+                "Last played " + t.last_played + " (" + t.ago + "). Peaked in " + t.peak_month + " with " + t.peak_plays + (t.peak_plays === 1 ? " play" : " plays") + "."));
+            li.appendChild(text);
+            var links = el("span", "history-listen");
+            links.setAttribute("data-listen-links-hover", "");
+            li.appendChild(links);
+            list.appendChild(li);
+        });
+        modalBody.appendChild(list);
+        if (!data.complete) {
+            modalBody.appendChild(el("div", "widget-subtext", "Your full history is still being imported, so this only covers what's been imported so far."));
+        }
+    }
+
+    function renderGenreDrift(data) {
+        if (data.phase) {
+            modalBody.appendChild(el("div", "widget-headline", "Your " + data.phase.genre + " phase: " + data.phase.month));
+            modalBody.appendChild(el("div", "widget-subtext",
+                data.phase.genre + " was " + data.phase.pct + "% of that month's listening, against a usual " + data.phase.usual_pct + "%."));
+        } else {
+            modalBody.appendChild(el("div", "widget-subtext", "Your top genres month by month over the last 12 months."));
+        }
+
+        var colors = {};
+        data.genres.forEach(function (g, i) { colors[g] = periodColor(g, i); });
+        colors.Other = periodColor("Other", 0);
+
+        var chart = el("div", "drift-chart");
+        data.months.forEach(function (m) {
+            var col = el("div", "drift-col" + (m.coverage < 50 ? " drift-sparse" : ""));
+            col.title = m.label + (m.top ? ": mostly " + m.top : "") + " · " + m.plays + " plays"
+                + (m.plays ? " · " + m.coverage + "% of plays tagged" : "");
+            var stack = el("div", "drift-stack");
+            m.segments.forEach(function (seg) {
+                if (seg.pct <= 0) return;
+                var part = el("div", "drift-seg");
+                part.style.height = seg.pct + "%";
+                part.style.background = colors[seg.name];
+                part.title = m.label + ": " + seg.name + " " + Math.round(seg.pct) + "%";
+                stack.appendChild(part);
+            });
+            col.appendChild(stack);
+            col.appendChild(el("div", "drift-label", m.short.charAt(0)));
+            chart.appendChild(col);
+        });
+        modalBody.appendChild(chart);
+
+        var legend = el("ul", "drift-legend");
+        data.genres.concat(["Other"]).forEach(function (g) {
+            var li = el("li", "drift-legend-item");
+            var sw = el("span", "genre-swatch");
+            sw.style.background = colors[g];
+            li.appendChild(sw);
+            li.appendChild(el("span", null, g));
+            legend.appendChild(li);
+        });
+        modalBody.appendChild(legend);
+
+        var sparse = data.months.filter(function (m) { return m.plays > 0 && m.coverage < 50; }).length;
+        modalBody.appendChild(el("div", "widget-subtext",
+            "Each bar is one month, from your artists' genre tags, with each play shared across an artist's genres."
+            + (sparse ? " Faded months have fewer than half their plays tagged so far; cron.php tags more on every run." : "")));
+    }
+
+    // Decade bars for Wrapped's eras slide and the Decade Mix widget.
+    function buildDecadeBars(decades) {
+        var max = Math.max.apply(null, decades.map(function (d) { return d.pct; }));
+        var list = el("ul", "decade-list");
+        decades.forEach(function (d) {
+            var li = el("li", "decade-row");
+            li.appendChild(el("span", "decade-label", d.label));
+            var bar = el("span", "decade-bar");
+            var fill = el("span", "decade-bar-fill");
+            fill.style.width = Math.max(2, Math.round(d.pct / max * 100)) + "%";
+            bar.appendChild(fill);
+            li.appendChild(bar);
+            li.appendChild(el("span", "decade-pct", Math.round(d.pct) + "%"));
+            list.appendChild(li);
+        });
+        return list;
     }
 
     // --- Period pickers (Favourite Tracks, Trending, Genre Breakdown) ---
@@ -1158,6 +1319,1354 @@
         }
     });
 
+    // --- Year in Review ("Wrapped") ---
+    // A full-screen sequence of slides built from widgets.php?id=wrapped.
+    // Tap the right side / → / swipe left for the next slide; left side / ←
+    // / swipe right to go back; Escape closes.
+    //
+    // Each slide is described once as a list of blocks (buildWrappedSpecs),
+    // then either rendered as DOM (renderBlockDom) or drawn onto a
+    // 1080×1920 canvas for "Save slide" / "Save all slides"
+    // (drawExportBlock), so the saved images match what's on screen without
+    // needing a screenshot library (the page's CSP only allows its own
+    // scripts). Blocks marked screenOnly (year picker, hints, buttons) are
+    // left out of the images.
+
+    var wrappedOverlay = document.querySelector("[data-wrapped]");
+    var wrappedSlidesEl = document.querySelector("[data-wrapped-slides]");
+    var wrappedProgressEl = document.querySelector("[data-wrapped-progress]");
+    var wrappedExportEl = document.querySelector("[data-wrapped-export]");
+    var wrappedCache = {};
+    var wrappedSlides = [];
+    var wrappedSpecs = [];
+    var wrappedData = null;
+    var wrappedIndex = 0;
+    var wrappedYear = null;
+    var wrappedSaving = false;
+    var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    function fmt(n) {
+        return Number(n).toLocaleString();
+    }
+
+    function plural(n, word) {
+        return fmt(n) + " " + word + (n === 1 ? "" : "s");
+    }
+
+    // --- Slide descriptions ---
+
+    function buildWrappedSpecs(data) {
+        var specs = [];
+        // opts.audio: {artist, track} to preview while the slide is shown;
+        // opts.screenOnly: never saved as an image.
+        function add(theme, blocks, opts) {
+            opts = opts || {};
+            specs.push({ theme: theme, blocks: blocks.filter(Boolean), audio: opts.audio || null, screenOnly: !!opts.screenOnly });
+        }
+        function song(name, artist) {
+            return name && artist ? { track: name, artist: artist } : null;
+        }
+
+        // Intro
+        var intro = [
+            { type: "kicker", text: data.partial ? "So far this year" : "Your year in music" },
+            { type: "heroYear", text: String(data.year) },
+            { type: "title", text: "Wrapped" },
+            data.available && data.partial ? { type: "sub", text: "1 January to " + data.through + ". The year isn't over, so neither is this." } : null,
+            data.years && data.years.length > 1 ? { type: "picker", screenOnly: true } : null,
+        ];
+        if (!data.available) {
+            intro.push({ type: "sub", text: data.reason || "Not enough listening history for this year yet." });
+            add(1, intro);
+            return specs;
+        }
+        intro.push({ type: "hint", text: "Tap, swipe or press → to start", screenOnly: true });
+        add(1, intro);
+
+        // First and last song of the year
+        if (data.first_song && data.last_song) {
+            add(3, [
+                { type: "kicker", text: "Your year in two songs" },
+                { type: "subhead", text: "It started with" },
+                { type: "list", withArt: true, noRank: true, items: [
+                    { name: data.first_song.name, meta: data.first_song.artist + " · " + data.first_song.when, art: data.first_song.art },
+                ] },
+                { type: "subhead", text: data.partial ? "And your latest play" : "And it ended with" },
+                { type: "list", withArt: true, noRank: true, items: [
+                    { name: data.last_song.name, meta: data.last_song.artist + " · " + data.last_song.when, art: data.last_song.art },
+                ] },
+            ], { audio: song(data.first_song.name, data.first_song.artist) });
+        }
+
+        // Minutes
+        var change = null;
+        if (data.previous_total) {
+            var pct = Math.round((data.scrobbles - data.previous_total) / data.previous_total * 100);
+            // A year still in progress is only compared once it's already ahead.
+            if (!data.partial || pct > 0) {
+                change = (pct >= 0 ? "+" : "") + pct + "% on " + (data.year - 1) + (data.partial ? " already" : "");
+            }
+        }
+        add(2, [
+            { type: "kicker", text: "You listened for" },
+            { type: "big", value: data.minutes },
+            { type: "title", text: "minutes" },
+            { type: "sub", text: "That's about " + fmt(Math.round(data.minutes / 1440 * 10) / 10) + " full days, from "
+                + plural(data.scrobbles, "scrobble") + " across " + plural(data.days_listened, "day") + "." },
+            change ? { type: "chip", text: change } : null,
+            { type: "footnote", text: "Estimated at ~3.5 minutes per scrobble." },
+        ]);
+
+        // Top artist
+        var topArtist = data.top_artists[0];
+        if (topArtist) {
+            var artistSongs = data.top_artist_tracks || [];
+            add(3, [
+                { type: "kicker", text: "Your top artist" },
+                { type: "art", url: data.top_artist_track && data.top_artist_track.art, round: true, small: artistSongs.length > 0 },
+                { type: "name", text: topArtist.name },
+                { type: "sub", text: plural(topArtist.plays, "play") + " on " + plural(topArtist.days, "different day") + "." },
+                { type: "chip", text: topArtist.pct + "% of everything you played" },
+                artistSongs.length ? { type: "subhead", text: artistSongs.length === 1 ? "Your favourite song of theirs" : "Your favourite songs of theirs" } : null,
+                artistSongs.length ? { type: "list", compact: true, items: artistSongs.map(function (t) { return { name: t.name, meta: plural(t.plays, "play") }; }) } : null,
+            ], { audio: data.top_artist_track ? song(data.top_artist_track.name, topArtist.name) : null });
+            add(4, [
+                { type: "kicker", text: "Your top artists" },
+                { type: "list", items: data.top_artists.map(function (a) { return { name: a.name, meta: plural(a.plays, "play") }; }) },
+                { type: "footnote", text: "Out of " + plural(data.artist_count, "artist") + " you played this year." },
+            ]);
+        }
+
+        // Top song
+        var topTrack = data.top_tracks[0];
+        if (topTrack) {
+            add(5, [
+                { type: "kicker", text: "Your top song" },
+                { type: "art", url: topTrack.art },
+                { type: "name", text: topTrack.name },
+                { type: "artist", text: topTrack.artist },
+                { type: "sub", text: "You played it " + plural(topTrack.plays, "time") + "." },
+            ], { audio: song(topTrack.name, topTrack.artist) });
+            add(6, [
+                { type: "kicker", text: "Your top songs" },
+                { type: "list", withArt: true, items: data.top_tracks.map(function (t) {
+                    return { name: t.name, meta: t.artist + " · " + plural(t.plays, "play"), art: t.art };
+                }) },
+                { type: "footnote", text: "Out of " + plural(data.track_count, "different track") + "." },
+            ]);
+        }
+
+        // Biggest obsession: most plays in one week
+        var obsession = data.obsession;
+        if (obsession) {
+            add(2, [
+                { type: "kicker", text: "Your biggest obsession" },
+                { type: "art", url: obsession.art },
+                { type: "name", text: obsession.name },
+                { type: "artist", text: obsession.artist },
+                { type: "sub", text: "You played it " + plural(obsession.plays, "time") + " in the week of " + obsession.week_of + "." },
+                { type: "chip", text: "That's " + fmt(Math.round(obsession.plays / 7 * 10) / 10) + " plays a day" },
+            ], { audio: song(obsession.name, obsession.artist) });
+        }
+
+        // Late-night anthem
+        var night = data.late_night;
+        if (night) {
+            add(6, [
+                { type: "kicker", text: "Your late-night anthem" },
+                { type: "art", url: night.art },
+                { type: "name", text: night.name },
+                { type: "artist", text: night.artist },
+                { type: "sub", text: "You played it " + plural(night.plays, "time") + " between midnight and 4am." },
+                { type: "chip", text: night.pct + "% of your listening happened after midnight" },
+            ], { audio: song(night.name, night.artist) });
+        }
+
+        // Song of each season
+        if (data.seasons && data.seasons.length >= 2) {
+            add(4, [
+                { type: "kicker", text: "Your year in seasons" },
+                { type: "title", text: "The song of each season" },
+                { type: "seasons", items: data.seasons },
+                { type: "footnote", text: "Your most-played song in each season" + (data.partial ? " so far" : "") + "." },
+            ], { audio: song(data.seasons[data.seasons.length - 1].name, data.seasons[data.seasons.length - 1].artist) });
+        }
+
+        // Genres
+        if (data.genres && data.genres.length) {
+            var maxGenre = data.genres[0].pct;
+            add(1, [
+                { type: "kicker", text: "Your top genres" },
+                { type: "name", text: data.genres[0].name },
+                { type: "bars", items: data.genres.map(function (g) { return { label: g.name, pct: g.pct / maxGenre * 100 }; }) },
+                { type: "footnote", text: "From your artists' tags, weighted by plays." },
+            ]);
+        }
+
+        // Discoveries
+        if (data.discoveries && data.discoveries.count > 0) {
+            add(2, [
+                { type: "kicker", text: "You discovered" },
+                { type: "big", value: data.discoveries.count },
+                { type: "title", text: data.discoveries.count === 1 ? "new artist" : "new artists" },
+                { type: "sub", text: data.discoveries.pct + "% of the artists you played this year were completely new to you." },
+                data.discoveries.top.length ? { type: "subhead", text: "Your biggest finds" } : null,
+                data.discoveries.top.length ? { type: "list", items: data.discoveries.top.map(function (a) { return { name: a.name, meta: plural(a.plays, "play") }; }) } : null,
+            ]);
+        }
+
+        // Comeback artist
+        var comeback = data.comeback;
+        if (comeback) {
+            add(5, [
+                { type: "kicker", text: "Your comeback artist" },
+                { type: "name", text: comeback.name },
+                { type: "sub", text: "You hadn't played them since " + comeback.last_before + ", "
+                    + (comeback.gap_years >= 2 ? "over " + comeback.gap_years + " years" : "more than a year")
+                    + ", until you came back on " + comeback.back_on + "." },
+                { type: "chip", text: plural(comeback.plays, "play") + " this year" },
+                { type: "footnote", text: plural(comeback.previous_plays, "play") + " before they dropped off your radar." },
+            ]);
+        }
+
+        // Most loyal artist
+        var loyal = data.loyal;
+        if (loyal) {
+            var allMonths = loyal.months === loyal.months_so_far;
+            var loyalSpan = allMonths
+                ? (loyal.months_so_far === 12 ? "every single month of the year" : "every month so far this year")
+                : loyal.months + " of " + (loyal.months_so_far === 12 ? "the 12 months" : "the " + loyal.months_so_far + " months so far");
+            add(3, [
+                { type: "kicker", text: "Your most loyal artist" },
+                { type: "name", text: loyal.name },
+                { type: "sub", text: loyal.is_top_artist
+                    ? "Your top artist was also your most loyal: you played them in " + loyalSpan + "."
+                    : "Not your most played, but the most constant: you played them in " + loyalSpan + "." },
+                { type: "months", values: loyal.month_flags, peak: -1, flags: true },
+                { type: "chip", text: plural(loyal.plays, "play") + " this year" },
+            ]);
+        }
+
+        // Eras (release years)
+        var eras = data.eras;
+        if (eras) {
+            var facts = [];
+            if (eras.oldest && eras.oldest[0]) {
+                facts.push("Oldest: " + eras.oldest[0].name + " by " + eras.oldest[0].artist + " (" + eras.oldest[0].year + ")");
+            }
+            facts.push(eras.ref_year_pct + "% came out in " + data.year);
+            add(3, [
+                { type: "kicker", text: "The average song you played was" },
+                { type: "big", text: String(eras.avg_age) },
+                { type: "title", text: "years old" },
+                { type: "sub", text: "Average release year " + eras.avg_year + ". Your top decade: the " + eras.top_decade + "." },
+                { type: "decades", items: eras.decades },
+                { type: "footnote", text: facts.join(" · ") + ". Based on the " + eras.coverage + "% of plays with a known release year." },
+            ]);
+        }
+
+        // Listening age — always a slide; says how close it is while release
+        // years are still being looked up.
+        if (eras && eras.listening_age) {
+            add(2, [
+                { type: "kicker", text: "Your listening age" },
+                { type: "big", value: eras.listening_age },
+                { type: "sub", text: "You listen like someone who was a teenager in " + eras.era.from + "–" + eras.era.to
+                    + ". Music from those years made up " + eras.era.pct + "% of your plays." },
+                { type: "chip", text: "Your most-played release years: " + eras.era.from + "–" + eras.era.to },
+                { type: "footnote", text: "Based on the idea that the music of your late teens sticks with you most: "
+                    + "the five years of releases you played most are treated as your formative years." },
+            ]);
+        } else {
+            add(2, [
+                { type: "kicker", text: "Your listening age" },
+                { type: "big", text: "?" },
+                { type: "sub", text: "Still being worked out. It's based on when the music you play was released, and release years are known for "
+                    + (data.release_year_coverage || 0) + "% of this year's plays so far." },
+                { type: "footnote", text: "It appears once that reaches 20%. cron.php looks more up on every run." },
+            ]);
+        }
+
+        // Rhythm
+        var stats = [
+            { value: plural(data.streak.days, "day"), label: "Longest streak (" + data.streak.from + " – " + data.streak.to + ")" },
+            { value: fmt(data.biggest_day.plays), label: "Scrobbles on your biggest day, " + data.biggest_day.label },
+        ];
+        if (data.on_repeat) {
+            stats.push({ value: data.on_repeat.plays + "×", label: data.on_repeat.name + " on repeat, " + data.on_repeat.label });
+        }
+        add(4, [
+            { type: "kicker", text: "Your listening rhythm" },
+            { type: "name", text: data.peak_month.name },
+            { type: "sub", text: "was your biggest month, with " + plural(data.peak_month.plays, "scrobble") + "." },
+            { type: "months", values: data.months, peak: data.peak_month.index },
+            { type: "stats", items: stats },
+        ]);
+
+        // Personality
+        add(5, [
+            { type: "kicker", text: "Your listening personality" },
+            { type: "name", text: data.personality.title, big: true },
+            { type: "sub", text: data.personality.description },
+            { type: "chip", text: data.time_of_day.pct + "% of your listening happened in the " + data.time_of_day.range
+                + ". " + data.peak_weekday + "s were your busiest day." },
+        ]);
+
+        // Compared with last year
+        var prev = data.previous;
+        if (prev) {
+            var rows = [
+                { label: "Minutes", prev: fmt(prev.minutes), cur: fmt(data.minutes) },
+                { label: "Artists", prev: fmt(prev.artist_count), cur: fmt(data.artist_count) },
+                { label: "Top artist", prev: prev.top_artist, cur: topArtist ? topArtist.name : "—" },
+                { label: "Top song", prev: prev.top_track.name, cur: topTrack ? topTrack.name : "—" },
+            ];
+            if (prev.listening_age && eras && eras.listening_age) {
+                rows.push({ label: "Listening age", prev: String(prev.listening_age), cur: String(eras.listening_age) });
+            }
+            var minutesChange = prev.minutes ? Math.round((data.minutes - prev.minutes) / prev.minutes * 100) : null;
+            add(1, [
+                { type: "kicker", text: "Compared with last year" },
+                { type: "title", text: prev.year + " vs " + data.year },
+                { type: "compare", prevYear: String(prev.year), curYear: String(data.year), rows: rows },
+                minutesChange !== null && (!data.partial || minutesChange > 0)
+                    ? { type: "chip", text: Math.abs(minutesChange) + "% " + (minutesChange >= 0 ? "more" : "less") + " listening than " + prev.year
+                        + (data.partial ? " already" : "") }
+                    : null,
+                data.partial ? { type: "footnote", text: data.year + " only runs to " + data.through + " so far." } : null,
+            ]);
+        }
+
+        // Summary
+        add(6, [
+            { type: "summary", data: {
+                art: topTrack && topTrack.art,
+                year: data.year + " Wrapped",
+                personality: data.personality.title,
+                artists: data.top_artists.slice(0, 5).map(function (a) { return a.name; }),
+                songs: data.top_tracks.slice(0, 5).map(function (t) { return t.name; }),
+                nums: [
+                    { label: "Minutes", value: fmt(data.minutes) },
+                    { label: "Artists", value: fmt(data.artist_count) },
+                    { label: "Top genre", value: data.genres && data.genres.length ? data.genres[0].name : "—" },
+                    eras ? { label: "Listening age", value: String(eras.listening_age) } : { label: "Days listened", value: fmt(data.days_listened) },
+                ],
+            } },
+            { type: "replay", screenOnly: true },
+        ]);
+
+        return specs;
+    }
+
+    // --- On-screen rendering ---
+
+    // A number that counts up from 0 when its slide is shown.
+    function countUp(value) {
+        var span = el("div", "wr-big", reduceMotion ? fmt(value) : "0");
+        span.setAttribute("data-count", String(value));
+        return span;
+    }
+
+    function runCountUps(slide) {
+        slide.querySelectorAll("[data-count]").forEach(function (node) {
+            var target = Number(node.getAttribute("data-count"));
+            if (reduceMotion || !target) {
+                node.textContent = fmt(target);
+                return;
+            }
+            var start = null;
+            var duration = 1400;
+            function step(ts) {
+                if (start === null) start = ts;
+                var t = Math.min(1, (ts - start) / duration);
+                var eased = 1 - Math.pow(1 - t, 3);
+                node.textContent = fmt(Math.round(target * eased));
+                if (t < 1) requestAnimationFrame(step);
+            }
+            requestAnimationFrame(step);
+        });
+    }
+
+    function wrArt(url, className) {
+        var box = el("div", className);
+        if (url) {
+            var img = document.createElement("img");
+            img.src = url;
+            img.alt = "";
+            img.addEventListener("error", function () { img.remove(); });
+            box.appendChild(img);
+        }
+        return box;
+    }
+
+    function yearPicker(data) {
+        var wrap = el("label", "wr-year-picker");
+        wrap.appendChild(el("span", null, "Year "));
+        var select = document.createElement("select");
+        data.years.forEach(function (y) {
+            var opt = document.createElement("option");
+            opt.value = String(y);
+            opt.textContent = String(y);
+            if (y === data.year) opt.selected = true;
+            select.appendChild(opt);
+        });
+        select.addEventListener("change", function () {
+            loadWrapped(Number(select.value));
+        });
+        wrap.appendChild(select);
+        return wrap;
+    }
+
+    function renderBlockDom(b, data) {
+        switch (b.type) {
+            case "kicker": case "title": case "artist": case "sub": case "chip": case "footnote": case "hint": case "subhead":
+                return el("div", "wr-" + b.type, b.text);
+            case "heroYear":
+                return el("div", "wr-hero-year", b.text);
+            case "big":
+                return b.value !== undefined ? countUp(b.value) : el("div", "wr-big", b.text);
+            case "name":
+                return el("div", "wr-name" + (b.big ? " wr-personality" : ""), b.text);
+            case "art":
+                return wrArt(b.url, "wr-art" + (b.round ? " wr-art-round" : "") + (b.small ? " wr-art-sm" : ""));
+            case "picker":
+                return yearPicker(data);
+            case "list": {
+                var list = el("ol", "wr-list" + (b.compact ? " wr-list-compact" : ""));
+                b.items.forEach(function (item, i) {
+                    var li = el("li", "wr-list-item");
+                    li.style.animationDelay = (0.15 + i * 0.12) + "s";
+                    if (!b.noRank) li.appendChild(el("span", "wr-list-rank", String(i + 1)));
+                    if (b.withArt) li.appendChild(wrArt(item.art, "wr-thumb"));
+                    var text = el("span", "wr-list-text");
+                    text.appendChild(el("span", "wr-list-name", item.name));
+                    text.appendChild(el("span", "wr-list-meta", item.meta));
+                    li.appendChild(text);
+                    list.appendChild(li);
+                });
+                return list;
+            }
+            case "bars": {
+                var bars = el("ul", "wr-bars");
+                b.items.forEach(function (g, i) {
+                    var li = el("li", "wr-bar-row");
+                    li.appendChild(el("span", "wr-bar-label", g.label));
+                    var track = el("span", "wr-bar-track");
+                    var fill = el("span", "wr-bar-fill");
+                    fill.style.width = Math.max(3, Math.round(g.pct)) + "%";
+                    fill.style.animationDelay = (0.2 + i * 0.12) + "s";
+                    track.appendChild(fill);
+                    li.appendChild(track);
+                    bars.appendChild(li);
+                });
+                return bars;
+            }
+            case "decades":
+                return buildDecadeBars(b.items);
+            case "months": {
+                var monthMax = Math.max.apply(null, b.values);
+                var months = el("div", "wr-months" + (b.flags ? " wr-months-flags" : ""));
+                b.values.forEach(function (count, i) {
+                    var col = el("div", "wr-month" + (i === b.peak || (b.flags && count) ? " peak" : ""));
+                    var bar = el("div", "wr-month-bar");
+                    bar.style.height = (monthMax > 0 ? Math.max(3, Math.round(count / monthMax * 100)) : 3) + "%";
+                    bar.style.animationDelay = (0.1 + i * 0.05) + "s";
+                    col.appendChild(bar);
+                    col.appendChild(el("div", "wr-month-label", "JFMAMJJASOND".charAt(i)));
+                    months.appendChild(col);
+                });
+                return months;
+            }
+            case "stats": {
+                var grid = el("div", "wr-stat-grid");
+                b.items.forEach(function (st) {
+                    var box = el("div", "wr-stat");
+                    box.appendChild(el("div", "wr-stat-value", st.value));
+                    box.appendChild(el("div", "wr-stat-label", st.label));
+                    grid.appendChild(box);
+                });
+                return grid;
+            }
+            case "seasons": {
+                var seasons = el("div", "wr-seasons");
+                b.items.forEach(function (sn, i) {
+                    var cell = el("div", "wr-season");
+                    cell.style.animationDelay = (0.15 + i * 0.12) + "s";
+                    cell.appendChild(wrArt(sn.art, "wr-season-art"));
+                    cell.appendChild(el("div", "wr-season-label", sn.season));
+                    cell.appendChild(el("div", "wr-season-name", sn.name));
+                    cell.appendChild(el("div", "wr-season-artist", sn.artist));
+                    seasons.appendChild(cell);
+                });
+                return seasons;
+            }
+            case "compare": {
+                var table = el("div", "wr-compare");
+                var headRow = el("div", "wr-compare-row wr-compare-head");
+                headRow.appendChild(el("span", null, ""));
+                headRow.appendChild(el("span", null, b.prevYear));
+                headRow.appendChild(el("span", null, b.curYear));
+                table.appendChild(headRow);
+                b.rows.forEach(function (r) {
+                    var row = el("div", "wr-compare-row");
+                    row.appendChild(el("span", "wr-compare-label", r.label));
+                    row.appendChild(el("span", "wr-compare-prev", r.prev));
+                    row.appendChild(el("span", "wr-compare-cur", r.cur));
+                    table.appendChild(row);
+                });
+                return table;
+            }
+            case "summary": {
+                var d = b.data;
+                var card = el("div", "wr-summary");
+                var head = el("div", "wr-summary-head");
+                head.appendChild(wrArt(d.art, "wr-thumb wr-thumb-lg"));
+                var headText = el("div");
+                headText.appendChild(el("div", "wr-summary-year", d.year));
+                headText.appendChild(el("div", "wr-summary-personality", d.personality));
+                head.appendChild(headText);
+                card.appendChild(head);
+
+                var cols = el("div", "wr-summary-cols");
+                [["Top artists", d.artists], ["Top songs", d.songs]].forEach(function (c) {
+                    var col = el("div");
+                    col.appendChild(el("div", "wr-summary-label", c[0]));
+                    var ol = el("ol", "wr-summary-list");
+                    c[1].forEach(function (r) { ol.appendChild(el("li", null, r)); });
+                    col.appendChild(ol);
+                    cols.appendChild(col);
+                });
+                card.appendChild(cols);
+
+                var nums = el("div", "wr-summary-nums");
+                d.nums.forEach(function (n) {
+                    var box = el("div");
+                    box.appendChild(el("div", "wr-summary-label", n.label));
+                    box.appendChild(el("div", "wr-summary-value", n.value));
+                    nums.appendChild(box);
+                });
+                card.appendChild(nums);
+                return card;
+            }
+            case "replay": {
+                var replay = el("button", "wr-replay", "Watch again");
+                replay.type = "button";
+                replay.addEventListener("click", function (evt) {
+                    evt.stopPropagation();
+                    showWrappedSlide(0);
+                });
+                return replay;
+            }
+        }
+        return null;
+    }
+
+    function renderSlideDom(spec, data) {
+        var section = el("section", "wr-slide wr-theme-" + spec.theme);
+        spec.blocks.forEach(function (b) {
+            var node = renderBlockDom(b, data);
+            if (node) section.appendChild(node);
+        });
+        return section;
+    }
+
+    function showWrappedSlide(i) {
+        if (!wrappedSlides.length) return;
+        wrappedIndex = Math.max(0, Math.min(wrappedSlides.length - 1, i));
+        wrappedSlides.forEach(function (node, n) {
+            node.classList.toggle("active", n === wrappedIndex);
+        });
+        wrappedProgressEl.querySelectorAll(".wr-progress-seg").forEach(function (seg, n) {
+            seg.classList.toggle("done", n <= wrappedIndex);
+        });
+        runCountUps(wrappedSlides[wrappedIndex]);
+        var spec = wrappedSpecs[wrappedIndex];
+        if (wrappedExportEl) wrappedExportEl.hidden = !wrappedData || !wrappedData.available || !spec || spec.screenOnly;
+        playPreview(spec ? spec.audio : null);
+    }
+
+    // --- 30-second song previews (Deezer, via preview.php) ---
+
+    var wrappedSoundBtn = document.querySelector("[data-wrapped-sound]");
+    var wrappedAudio = null;
+    var wrappedMuted = false;
+    var previewUrls = {};
+    var previewToken = 0;
+    try { wrappedMuted = localStorage.getItem("wrappedMuted") === "1"; } catch (err) { /* storage unavailable */ }
+
+    function updateSoundButton() {
+        if (!wrappedSoundBtn) return;
+        wrappedSoundBtn.setAttribute("aria-pressed", wrappedMuted ? "false" : "true");
+        wrappedSoundBtn.textContent = wrappedMuted ? "Sound off" : "Sound on";
+        wrappedSoundBtn.classList.toggle("muted", wrappedMuted);
+    }
+
+    function stopPreview() {
+        previewToken++;
+        if (wrappedAudio) wrappedAudio.pause();
+    }
+
+    function playPreview(track) {
+        stopPreview();
+        if (wrappedMuted || !track || !wrappedOverlay || wrappedOverlay.hidden) return;
+        var token = previewToken;
+        var key = track.artist.toLowerCase() + "|" + track.track.toLowerCase();
+        if (!previewUrls[key]) {
+            previewUrls[key] = fetch("preview.php?artist=" + encodeURIComponent(track.artist) + "&track=" + encodeURIComponent(track.track), { cache: "no-store" })
+                .then(function (res) { return res.json(); })
+                .then(function (payload) { return payload && payload.ok ? payload.url : null; })
+                .catch(function () { delete previewUrls[key]; return null; });
+        }
+        previewUrls[key].then(function (url) {
+            if (token !== previewToken || !url) return;
+            if (!wrappedAudio) {
+                wrappedAudio = new Audio();
+                wrappedAudio.volume = 0.6;
+            }
+            // Deezer's links expire, so a failed one is fetched fresh next time.
+            wrappedAudio.onerror = function () { delete previewUrls[key]; };
+            wrappedAudio.src = url;
+            var playing = wrappedAudio.play();
+            if (playing && playing.catch) playing.catch(function () { /* autoplay refused until the next tap */ });
+        });
+    }
+
+    if (wrappedSoundBtn) {
+        updateSoundButton();
+        wrappedSoundBtn.addEventListener("click", function (evt) {
+            evt.stopPropagation();
+            wrappedMuted = !wrappedMuted;
+            try { localStorage.setItem("wrappedMuted", wrappedMuted ? "1" : "0"); } catch (err) { /* storage unavailable */ }
+            updateSoundButton();
+            var spec = wrappedSpecs[wrappedIndex];
+            playPreview(spec ? spec.audio : null);
+        });
+    }
+
+    function renderWrapped(data) {
+        wrappedData = data;
+        wrappedSpecs = buildWrappedSpecs(data);
+        wrappedSlidesEl.innerHTML = "";
+        wrappedProgressEl.innerHTML = "";
+        wrappedSlides = wrappedSpecs.map(function (spec) {
+            var node = renderSlideDom(spec, data);
+            wrappedSlidesEl.appendChild(node);
+            wrappedProgressEl.appendChild(el("span", "wr-progress-seg"));
+            return node;
+        });
+        showWrappedSlide(0);
+    }
+
+    function wrappedMessage(text) {
+        wrappedSlidesEl.innerHTML = "";
+        wrappedProgressEl.innerHTML = "";
+        if (wrappedExportEl) wrappedExportEl.hidden = true;
+        var s = el("section", "wr-slide wr-theme-1 active");
+        s.appendChild(el("div", "wr-sub", text));
+        wrappedSlidesEl.appendChild(s);
+        wrappedSlides = [s];
+        wrappedSpecs = [];
+        wrappedData = null;
+        wrappedIndex = 0;
+        stopPreview();
+    }
+
+    // --- Image export (1080×1920 PNG per slide) ---
+
+    var EXPORT_W = 1080;
+    var EXPORT_H = 1920;
+    var EXPORT_CW = 920; // content width
+    var EXPORT_X0 = (EXPORT_W - EXPORT_CW) / 2;
+    var EXPORT_CX = EXPORT_W / 2;
+    var EXPORT_FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+    var EXPORT_THEMES = {
+        1: { a: "#4c1d95", b: "#1e1b4b", glow: "#f472b6", gx: 0.2, gy: 0 },
+        2: { a: "#ea580c", b: "#7c2d12", glow: "#fde047", gx: 0.8, gy: 0.1 },
+        3: { a: "#1d4ed8", b: "#0f172a", glow: "#22d3ee", gx: 0.1, gy: 1 },
+        4: { a: "#047857", b: "#022c22", glow: "#a3e635", gx: 0.9, gy: 0.9 },
+        5: { a: "#be123c", b: "#3b0764", glow: "#fb7185", gx: 0.5, gy: 0 },
+        6: { a: "#18181b", b: "#09090b", glow: null, gx: 0, gy: 0 },
+    };
+
+    function exportFont(ctx, size, weight) {
+        ctx.font = (weight || 400) + " " + size + "px " + EXPORT_FONT;
+    }
+
+    function setSpacing(ctx, px) {
+        if ("letterSpacing" in ctx) ctx.letterSpacing = px + "px";
+    }
+
+    function ellipsize(ctx, text, maxW) {
+        if (ctx.measureText(text).width <= maxW) return text;
+        var s = text;
+        while (s.length > 1 && ctx.measureText(s + "…").width > maxW) s = s.slice(0, -1);
+        return s.replace(/\s+$/, "") + "…";
+    }
+
+    function wrapLines(ctx, text, maxW, maxLines) {
+        var words = String(text).split(/\s+/);
+        var lines = [];
+        var line = "";
+        words.forEach(function (w) {
+            var test = line ? line + " " + w : w;
+            if (line && ctx.measureText(test).width > maxW) {
+                lines.push(line);
+                line = w;
+            } else {
+                line = test;
+            }
+        });
+        if (line) lines.push(line);
+        if (lines.length > maxLines) {
+            lines = lines.slice(0, maxLines);
+            lines[maxLines - 1] = ellipsize(ctx, lines[maxLines - 1] + "…", maxW);
+        }
+        return lines.map(function (l) { return ellipsize(ctx, l, maxW); });
+    }
+
+    function roundRect(ctx, x, y, w, h, r) {
+        r = Math.min(r, w / 2, h / 2);
+        ctx.beginPath();
+        ctx.moveTo(x + r, y);
+        ctx.arcTo(x + w, y, x + w, y + h, r);
+        ctx.arcTo(x + w, y + h, x, y + h, r);
+        ctx.arcTo(x, y + h, x, y, r);
+        ctx.arcTo(x, y, x + w, y, r);
+        ctx.closePath();
+    }
+
+    function drawCover(ctx, img, x, y, w, h) {
+        var scale = Math.max(w / img.naturalWidth, h / img.naturalHeight);
+        var sw = w / scale;
+        var sh = h / scale;
+        ctx.drawImage(img, (img.naturalWidth - sw) / 2, (img.naturalHeight - sh) / 2, sw, sh, x, y, w, h);
+    }
+
+    // Album art box: the image if it loaded with CORS, else a plain tile.
+    function drawArtBox(ctx, imgs, url, x, y, size, radius) {
+        ctx.save();
+        roundRect(ctx, x, y, size, size, radius);
+        ctx.clip();
+        ctx.fillStyle = "rgba(0,0,0,0.25)";
+        ctx.fillRect(x, y, size, size);
+        if (url && imgs[url]) drawCover(ctx, imgs[url], x, y, size, size);
+        ctx.restore();
+    }
+
+    // Centred, wrapped text. Returns its height; draws only when draw is true.
+    function textBlock(ctx, text, y, draw, o) {
+        exportFont(ctx, o.size, o.weight);
+        setSpacing(ctx, o.spacing || 0);
+        var lines = wrapLines(ctx, o.upper ? String(text).toUpperCase() : text, o.maxW || EXPORT_CW, o.maxLines || 4);
+        var lineH = o.size * (o.lh || 1.25);
+        if (draw) {
+            ctx.globalAlpha = o.alpha || 1;
+            ctx.fillStyle = "#fff";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            lines.forEach(function (l, i) { ctx.fillText(l, EXPORT_CX, y + lineH * (i + 0.5)); });
+            ctx.globalAlpha = 1;
+        }
+        setSpacing(ctx, 0);
+        return lines.length * lineH;
+    }
+
+    function drawExportBlock(ctx, b, y, draw, imgs) {
+        var i, h;
+        switch (b.type) {
+            case "kicker": return textBlock(ctx, b.text, y, draw, { size: 36, weight: 700, alpha: 0.85, spacing: 4, upper: true });
+            case "subhead": return textBlock(ctx, b.text, y, draw, { size: 32, weight: 700, alpha: 0.75, spacing: 3, upper: true });
+            case "heroYear": return textBlock(ctx, b.text, y, draw, { size: 280, weight: 900, lh: 0.95, maxLines: 1 });
+            case "big": return textBlock(ctx, b.value !== undefined ? fmt(b.value) : b.text, y, draw, { size: 200, weight: 900, lh: 1.05, maxLines: 1 });
+            case "title": return textBlock(ctx, b.text, y, draw, { size: 76, weight: 800, lh: 1.15, maxLines: 2 });
+            case "name": return textBlock(ctx, b.text, y, draw, { size: b.text.length > 22 ? 84 : 104, weight: 900, lh: 1.08, maxLines: 3 });
+            case "artist": return textBlock(ctx, b.text, y, draw, { size: 46, alpha: 0.85, maxLines: 2 });
+            case "sub": return textBlock(ctx, b.text, y, draw, { size: 42, alpha: 0.92, lh: 1.45, maxW: 840, maxLines: 5 });
+            case "footnote": return textBlock(ctx, b.text, y, draw, { size: 32, alpha: 0.7, lh: 1.4, maxW: 860, maxLines: 4 });
+            case "chip": {
+                exportFont(ctx, 36, 600);
+                var lines = wrapLines(ctx, b.text, EXPORT_CW - 80, 3);
+                var lineH = 48;
+                h = lines.length * lineH + 40;
+                if (draw) {
+                    var w = Math.min(EXPORT_CW, Math.max.apply(null, lines.map(function (l) { return ctx.measureText(l).width; })) + 80);
+                    roundRect(ctx, EXPORT_CX - w / 2, y, w, h, Math.min(h / 2, 50));
+                    ctx.fillStyle = "rgba(0,0,0,0.25)";
+                    ctx.fill();
+                    ctx.fillStyle = "#fff";
+                    ctx.textAlign = "center";
+                    ctx.textBaseline = "middle";
+                    lines.forEach(function (l, n) { ctx.fillText(l, EXPORT_CX, y + 20 + lineH * (n + 0.5)); });
+                }
+                return h;
+            }
+            case "art": {
+                var size = b.small ? 380 : 540;
+                if (draw) {
+                    ctx.save();
+                    ctx.shadowColor = "rgba(0,0,0,0.4)";
+                    ctx.shadowBlur = 60;
+                    ctx.shadowOffsetY = 30;
+                    roundRect(ctx, EXPORT_CX - size / 2, y, size, size, b.round ? size / 2 : 34);
+                    ctx.fillStyle = "rgba(0,0,0,0.3)";
+                    ctx.fill();
+                    ctx.restore();
+                    drawArtBox(ctx, imgs, b.url, EXPORT_CX - size / 2, y, size, b.round ? size / 2 : 34);
+                }
+                return size;
+            }
+            case "list": {
+                if (b.compact) return drawCompactList(ctx, b, y, draw);
+                var rowH = 124, gap = 22;
+                if (draw) {
+                    b.items.forEach(function (item, n) {
+                        var ry = y + n * (rowH + gap);
+                        roundRect(ctx, EXPORT_X0, ry, EXPORT_CW, rowH, 28);
+                        ctx.fillStyle = "rgba(0,0,0,0.2)";
+                        ctx.fill();
+                        ctx.fillStyle = "#fff";
+                        ctx.textBaseline = "middle";
+                        ctx.textAlign = "center";
+                        var tx = EXPORT_X0 + 28;
+                        if (!b.noRank) {
+                            exportFont(ctx, 52, 900);
+                            ctx.fillText(String(n + 1), EXPORT_X0 + 60, ry + rowH / 2);
+                            tx = EXPORT_X0 + 116;
+                        }
+                        if (b.withArt) {
+                            drawArtBox(ctx, imgs, item.art, tx, ry + 14, 96, 18);
+                            tx += 120;
+                        }
+                        var maxW = EXPORT_X0 + EXPORT_CW - 28 - tx;
+                        ctx.textAlign = "left";
+                        exportFont(ctx, 42, 700);
+                        ctx.fillText(ellipsize(ctx, item.name, maxW), tx, ry + 44);
+                        exportFont(ctx, 32, 400);
+                        ctx.globalAlpha = 0.75;
+                        ctx.fillText(ellipsize(ctx, item.meta, maxW), tx, ry + 88);
+                        ctx.globalAlpha = 1;
+                    });
+                }
+                return b.items.length * rowH + (b.items.length - 1) * gap;
+            }
+            case "bars": {
+                var barRow = 100;
+                if (draw) {
+                    b.items.forEach(function (g, n) {
+                        var by = y + n * barRow;
+                        ctx.fillStyle = "#fff";
+                        ctx.textAlign = "left";
+                        ctx.textBaseline = "middle";
+                        exportFont(ctx, 38, 600);
+                        ctx.fillText(ellipsize(ctx, g.label, EXPORT_CW), EXPORT_X0, by + 22);
+                        roundRect(ctx, EXPORT_X0, by + 50, EXPORT_CW, 28, 14);
+                        ctx.fillStyle = "rgba(0,0,0,0.25)";
+                        ctx.fill();
+                        roundRect(ctx, EXPORT_X0, by + 50, Math.max(28, EXPORT_CW * g.pct / 100), 28, 14);
+                        ctx.fillStyle = "#fff";
+                        ctx.fill();
+                    });
+                }
+                return b.items.length * barRow - 22;
+            }
+            case "decades": {
+                var dRow = 72;
+                var dMax = Math.max.apply(null, b.items.map(function (d) { return d.pct; }));
+                if (draw) {
+                    b.items.forEach(function (d, n) {
+                        var dy = y + n * dRow + dRow / 2 - 9;
+                        ctx.fillStyle = "#fff";
+                        ctx.textBaseline = "middle";
+                        ctx.textAlign = "left";
+                        exportFont(ctx, 36, 700);
+                        ctx.fillText(d.label, EXPORT_X0, dy);
+                        ctx.textAlign = "right";
+                        exportFont(ctx, 34, 400);
+                        ctx.globalAlpha = 0.8;
+                        ctx.fillText(Math.round(d.pct) + "%", EXPORT_X0 + EXPORT_CW, dy);
+                        ctx.globalAlpha = 1;
+                        var bx = EXPORT_X0 + 160, bw = EXPORT_CW - 160 - 120;
+                        roundRect(ctx, bx, dy - 13, bw, 26, 13);
+                        ctx.fillStyle = "rgba(0,0,0,0.25)";
+                        ctx.fill();
+                        roundRect(ctx, bx, dy - 13, Math.max(26, bw * d.pct / dMax), 26, 13);
+                        ctx.fillStyle = "#fff";
+                        ctx.fill();
+                    });
+                }
+                return b.items.length * dRow;
+            }
+            case "months": {
+                var chartH = 260, labelH = 50, colGap = 12;
+                var colW = (EXPORT_CW - 11 * colGap) / 12;
+                var mMax = Math.max.apply(null, b.values) || 1;
+                if (draw) {
+                    b.values.forEach(function (count, n) {
+                        var mx = EXPORT_X0 + n * (colW + colGap);
+                        var mh = Math.max(8, chartH * count / mMax);
+                        roundRect(ctx, mx, y + chartH - mh, colW, mh, 10);
+                        ctx.fillStyle = n === b.peak || (b.flags && count) ? "#fff" : "rgba(255,255,255,0.45)";
+                        ctx.fill();
+                        ctx.fillStyle = "#fff";
+                        ctx.globalAlpha = 0.75;
+                        ctx.textAlign = "center";
+                        ctx.textBaseline = "middle";
+                        exportFont(ctx, 28, 400);
+                        ctx.fillText("JFMAMJJASOND".charAt(n), mx + colW / 2, y + chartH + labelH / 2 + 4);
+                        ctx.globalAlpha = 1;
+                    });
+                }
+                return chartH + labelH;
+            }
+            case "stats": {
+                var cols = Math.min(3, b.items.length), sGap = 24;
+                var boxW = (EXPORT_CW - (cols - 1) * sGap) / cols;
+                exportFont(ctx, 28, 400);
+                var labels = b.items.map(function (st) { return wrapLines(ctx, st.label, boxW - 40, 4); });
+                var maxLines = Math.max.apply(null, labels.map(function (l) { return l.length; }));
+                h = 36 + 64 + 14 + maxLines * 38 + 32;
+                if (draw) {
+                    b.items.forEach(function (st, n) {
+                        var sx = EXPORT_X0 + n * (boxW + sGap);
+                        roundRect(ctx, sx, y, boxW, h, 28);
+                        ctx.fillStyle = "rgba(0,0,0,0.22)";
+                        ctx.fill();
+                        ctx.fillStyle = "#fff";
+                        ctx.textAlign = "center";
+                        ctx.textBaseline = "middle";
+                        exportFont(ctx, 52, 900);
+                        ctx.fillText(ellipsize(ctx, st.value, boxW - 30), sx + boxW / 2, y + 36 + 32);
+                        exportFont(ctx, 28, 400);
+                        ctx.globalAlpha = 0.8;
+                        labels[n].forEach(function (l, k) { ctx.fillText(l, sx + boxW / 2, y + 36 + 64 + 14 + 38 * (k + 0.5)); });
+                        ctx.globalAlpha = 1;
+                    });
+                }
+                return h;
+            }
+            case "seasons": return drawSeasons(ctx, b, y, draw, imgs);
+            case "compare": return drawCompare(ctx, b, y, draw);
+            case "summary": {
+                var d = b.data, pad = 56, cardX = EXPORT_X0, cardW = EXPORT_CW;
+                var innerX = cardX + pad, innerW = cardW - pad * 2;
+                var headH = 170, rowsH = 5 * 54, numsRowH = 104;
+                h = pad + headH + 48 + 44 + rowsH + 40 + numsRowH * 2 + 16 + pad;
+                if (!draw) return h;
+                roundRect(ctx, cardX, y, cardW, h, 40);
+                ctx.fillStyle = "rgba(255,255,255,0.08)";
+                ctx.fill();
+                ctx.strokeStyle = "rgba(255,255,255,0.15)";
+                ctx.lineWidth = 2;
+                ctx.stroke();
+
+                var cy = y + pad;
+                drawArtBox(ctx, imgs, d.art, innerX, cy, headH, 24);
+                ctx.fillStyle = "#fff";
+                ctx.textAlign = "left";
+                ctx.textBaseline = "middle";
+                exportFont(ctx, 64, 900);
+                ctx.fillText(ellipsize(ctx, d.year, innerW - headH - 36), innerX + headH + 36, cy + 60);
+                exportFont(ctx, 38, 400);
+                ctx.globalAlpha = 0.85;
+                ctx.fillText(ellipsize(ctx, d.personality, innerW - headH - 36), innerX + headH + 36, cy + 122);
+                ctx.globalAlpha = 1;
+                cy += headH + 48;
+
+                var colW2 = (innerW - 40) / 2;
+                [["Top artists", d.artists], ["Top songs", d.songs]].forEach(function (c, n) {
+                    var cx = innerX + n * (colW2 + 40);
+                    exportFont(ctx, 28, 700);
+                    setSpacing(ctx, 2);
+                    ctx.globalAlpha = 0.7;
+                    ctx.fillText(c[0].toUpperCase(), cx, cy + 16);
+                    ctx.globalAlpha = 1;
+                    setSpacing(ctx, 0);
+                    exportFont(ctx, 36, 600);
+                    c[1].forEach(function (r, k) {
+                        ctx.fillText(ellipsize(ctx, (k + 1) + ". " + r, colW2), cx, cy + 44 + 54 * (k + 0.5));
+                    });
+                });
+                cy += 44 + rowsH + 40;
+
+                d.nums.forEach(function (num, n) {
+                    var nx = innerX + (n % 2) * (colW2 + 40);
+                    var ny = cy + Math.floor(n / 2) * (numsRowH + 16);
+                    exportFont(ctx, 28, 700);
+                    setSpacing(ctx, 2);
+                    ctx.globalAlpha = 0.7;
+                    ctx.fillText(num.label.toUpperCase(), nx, ny + 16);
+                    ctx.globalAlpha = 1;
+                    setSpacing(ctx, 0);
+                    exportFont(ctx, 46, 800);
+                    ctx.fillText(ellipsize(ctx, num.value, colW2), nx, ny + 68);
+                });
+                return h;
+            }
+        }
+        return 0;
+    }
+
+    // Shorter rows, name on the left and plays on the right (top artist's songs).
+    function drawCompactList(ctx, b, y, draw) {
+        var rowH = 92, gap = 14;
+        if (draw) {
+            b.items.forEach(function (item, n) {
+                var ry = y + n * (rowH + gap);
+                roundRect(ctx, EXPORT_X0, ry, EXPORT_CW, rowH, 24);
+                ctx.fillStyle = "rgba(0,0,0,0.2)";
+                ctx.fill();
+                ctx.fillStyle = "#fff";
+                ctx.textBaseline = "middle";
+                ctx.textAlign = "center";
+                exportFont(ctx, 40, 900);
+                ctx.fillText(String(n + 1), EXPORT_X0 + 50, ry + rowH / 2);
+                exportFont(ctx, 30, 400);
+                ctx.textAlign = "right";
+                ctx.globalAlpha = 0.75;
+                var metaW = ctx.measureText(item.meta).width;
+                ctx.fillText(item.meta, EXPORT_X0 + EXPORT_CW - 32, ry + rowH / 2);
+                ctx.globalAlpha = 1;
+                exportFont(ctx, 38, 700);
+                ctx.textAlign = "left";
+                var tx = EXPORT_X0 + 96;
+                ctx.fillText(ellipsize(ctx, item.name, EXPORT_X0 + EXPORT_CW - 32 - metaW - 28 - tx), tx, ry + rowH / 2);
+            });
+        }
+        return b.items.length * rowH + (b.items.length - 1) * gap;
+    }
+
+    // 2×2 grid: artwork, season, song, artist.
+    function drawSeasons(ctx, b, y, draw, imgs) {
+        var gap = 24, cellW = (EXPORT_CW - gap) / 2, pad = 28, art = 200;
+        var cellH = pad + art + 24 + 34 + 14 + 2 * 46 + 6 + 38 + pad;
+        var rows = Math.ceil(b.items.length / 2);
+        if (draw) {
+            b.items.forEach(function (sn, n) {
+                var cx = EXPORT_X0 + (n % 2) * (cellW + gap);
+                var cy = y + Math.floor(n / 2) * (cellH + gap);
+                var mid = cx + cellW / 2;
+                roundRect(ctx, cx, cy, cellW, cellH, 30);
+                ctx.fillStyle = "rgba(0,0,0,0.22)";
+                ctx.fill();
+                drawArtBox(ctx, imgs, sn.art, mid - art / 2, cy + pad, art, 20);
+                var ty = cy + pad + art + 24;
+                ctx.fillStyle = "#fff";
+                ctx.textAlign = "center";
+                ctx.textBaseline = "middle";
+                exportFont(ctx, 28, 700);
+                setSpacing(ctx, 3);
+                ctx.globalAlpha = 0.75;
+                ctx.fillText(sn.season.toUpperCase(), mid, ty + 17);
+                ctx.globalAlpha = 1;
+                setSpacing(ctx, 0);
+                ty += 34 + 14;
+                exportFont(ctx, 38, 800);
+                wrapLines(ctx, sn.name, cellW - 2 * pad, 2).forEach(function (l, k) { ctx.fillText(l, mid, ty + 46 * (k + 0.5)); });
+                ty += 2 * 46 + 6;
+                exportFont(ctx, 30, 400);
+                ctx.globalAlpha = 0.8;
+                ctx.fillText(ellipsize(ctx, sn.artist, cellW - 2 * pad), mid, ty + 19);
+                ctx.globalAlpha = 1;
+            });
+        }
+        return rows * cellH + (rows - 1) * gap;
+    }
+
+    // Three columns: what's compared, last year, this year.
+    function drawCompare(ctx, b, y, draw) {
+        var headH = 64, rowH = 104, labelW = 260, colW = (EXPORT_CW - labelW) / 2;
+        var h = headH + b.rows.length * rowH + 24;
+        if (!draw) return h;
+        roundRect(ctx, EXPORT_X0, y, EXPORT_CW, h, 32);
+        ctx.fillStyle = "rgba(0,0,0,0.22)";
+        ctx.fill();
+        ctx.fillStyle = "#fff";
+        ctx.textBaseline = "middle";
+        ctx.textAlign = "left";
+        exportFont(ctx, 30, 700);
+        setSpacing(ctx, 3);
+        ctx.globalAlpha = 0.7;
+        ctx.fillText(b.prevYear, EXPORT_X0 + labelW, y + headH / 2 + 12);
+        ctx.globalAlpha = 1;
+        ctx.fillText(b.curYear, EXPORT_X0 + labelW + colW, y + headH / 2 + 12);
+        setSpacing(ctx, 0);
+        b.rows.forEach(function (r, n) {
+            var ry = y + headH + n * rowH + rowH / 2 + 12;
+            exportFont(ctx, 30, 600);
+            ctx.globalAlpha = 0.75;
+            ctx.fillText(ellipsize(ctx, r.label, labelW - 48), EXPORT_X0 + 36, ry);
+            exportFont(ctx, 38, 500);
+            ctx.globalAlpha = 0.7;
+            ctx.fillText(ellipsize(ctx, r.prev, colW - 28), EXPORT_X0 + labelW, ry);
+            ctx.globalAlpha = 1;
+            exportFont(ctx, 40, 800);
+            ctx.fillText(ellipsize(ctx, r.cur, colW - 36), EXPORT_X0 + labelW + colW, ry);
+        });
+        return h;
+    }
+
+    function drawExportBackground(ctx, theme) {
+        var t = EXPORT_THEMES[theme] || EXPORT_THEMES[1];
+        var lin = ctx.createLinearGradient(0, 0, EXPORT_W * 0.4, EXPORT_H);
+        lin.addColorStop(0, t.a);
+        lin.addColorStop(1, t.b);
+        ctx.fillStyle = lin;
+        ctx.fillRect(0, 0, EXPORT_W, EXPORT_H);
+
+        var glow = t.glow || (getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#d51007");
+        var gx = t.gx * EXPORT_W, gy = t.gy * EXPORT_H;
+        var rad = ctx.createRadialGradient(gx, gy, 0, gx, gy, EXPORT_H * 0.7);
+        rad.addColorStop(0, glow);
+        rad.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.globalAlpha = 0.85;
+        ctx.fillStyle = rad;
+        ctx.fillRect(0, 0, EXPORT_W, EXPORT_H);
+        ctx.globalAlpha = 1;
+    }
+
+    function renderExportCanvas(spec, imgs) {
+        var canvas = document.createElement("canvas");
+        canvas.width = EXPORT_W;
+        canvas.height = EXPORT_H;
+        var ctx = canvas.getContext("2d");
+        drawExportBackground(ctx, spec.theme);
+
+        var blocks = spec.blocks.filter(function (b) { return !b.screenOnly; });
+        var gap = 40;
+        var heights = blocks.map(function (b) { return drawExportBlock(ctx, b, 0, false, imgs); });
+        var total = heights.reduce(function (a, b) { return a + b; }, 0) + gap * Math.max(0, blocks.length - 1);
+
+        // Vertically centred between a top and bottom margin, shrunk to fit if needed.
+        var top = 150, bottom = 190, avail = EXPORT_H - top - bottom;
+        var scale = Math.min(1, avail / total);
+        ctx.save();
+        ctx.translate(EXPORT_CX, top + (avail - total * scale) / 2);
+        ctx.scale(scale, scale);
+        ctx.translate(-EXPORT_CX, 0);
+        var y = 0;
+        blocks.forEach(function (b, n) {
+            drawExportBlock(ctx, b, y, true, imgs);
+            y += heights[n] + gap;
+        });
+        ctx.restore();
+
+        // Footer
+        ctx.fillStyle = "#fff";
+        ctx.globalAlpha = 0.6;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        exportFont(ctx, 30, 600);
+        ctx.fillText(ellipsize(ctx, (wrappedData ? wrappedData.year + " Wrapped · " : "") + document.title, EXPORT_CW), EXPORT_CX, EXPORT_H - 90);
+        ctx.globalAlpha = 1;
+        return canvas;
+    }
+
+    function specImageUrls(spec) {
+        var urls = [];
+        spec.blocks.forEach(function (b) {
+            if (b.type === "art" && b.url) urls.push(b.url);
+            if (b.type === "list" && b.withArt) b.items.forEach(function (it) { if (it.art) urls.push(it.art); });
+            if (b.type === "summary" && b.data.art) urls.push(b.data.art);
+            if (b.type === "seasons") b.items.forEach(function (sn) { if (sn.art) urls.push(sn.art); });
+        });
+        return urls;
+    }
+
+    // Loads album art with CORS so it can go into the canvas. Art whose host
+    // doesn't allow that is simply left out (a plain tile is drawn instead)
+    // rather than making the whole image unsaveable.
+    var exportImageCache = {};
+    function loadExportImages(urls) {
+        return Promise.all(urls.map(function (url) {
+            if (url in exportImageCache) return Promise.resolve();
+            return new Promise(function (resolve) {
+                var img = new Image();
+                img.crossOrigin = "anonymous";
+                img.onload = function () { exportImageCache[url] = img; resolve(); };
+                img.onerror = function () { exportImageCache[url] = null; resolve(); };
+                img.src = url;
+            });
+        })).then(function () { return exportImageCache; });
+    }
+
+    function canvasToBlob(canvas) {
+        return new Promise(function (resolve, reject) {
+            try {
+                canvas.toBlob(function (blob) { blob ? resolve(blob) : reject(new Error("empty")); }, "image/png");
+            } catch (err) {
+                reject(err); // tainted canvas
+            }
+        });
+    }
+
+    // Slides that can be saved (not screen-only ones), as indexes into wrappedSpecs.
+    function exportableIndexes() {
+        var list = [];
+        wrappedSpecs.forEach(function (spec, i) { if (!spec.screenOnly) list.push(i); });
+        return list;
+    }
+
+    function exportSlide(index) {
+        var spec = wrappedSpecs[index];
+        if (!spec || spec.screenOnly) return Promise.resolve();
+        var number = exportableIndexes().indexOf(index) + 1;
+        return loadExportImages(specImageUrls(spec))
+            .then(function (imgs) {
+                return canvasToBlob(renderExportCanvas(spec, imgs))
+                    .catch(function () { return canvasToBlob(renderExportCanvas(spec, {})); });
+            })
+            .then(function (blob) {
+                var url = URL.createObjectURL(blob);
+                var a = document.createElement("a");
+                a.href = url;
+                a.download = "wrapped-" + (wrappedData ? wrappedData.year : "") + "-" + String(number).padStart(2, "0") + ".png";
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+            });
+    }
+
+    function setExportBusy(btn, label) {
+        if (!wrappedExportEl) return;
+        wrappedExportEl.querySelectorAll("button").forEach(function (b) { b.disabled = label !== null; });
+        if (label !== null) btn.textContent = label;
+    }
+
+    function saveOne(evt) {
+        var btn = evt.currentTarget;
+        if (wrappedSaving || !wrappedSpecs.length) return;
+        wrappedSaving = true;
+        var original = btn.textContent;
+        setExportBusy(btn, "Saving…");
+        exportSlide(wrappedIndex).catch(function () {}).then(function () {
+            wrappedSaving = false;
+            setExportBusy(btn, null);
+            btn.textContent = original;
+        });
+    }
+
+    // One PNG per slide, a moment apart (browsers may ask once to allow
+    // several downloads from this page).
+    function saveAll(evt) {
+        var btn = evt.currentTarget;
+        if (wrappedSaving || !wrappedSpecs.length) return;
+        wrappedSaving = true;
+        var original = btn.textContent;
+        var indexes = exportableIndexes();
+        var n = 0;
+        function next() {
+            if (n >= indexes.length) {
+                wrappedSaving = false;
+                setExportBusy(btn, null);
+                btn.textContent = original;
+                return;
+            }
+            setExportBusy(btn, "Saving " + (n + 1) + "/" + indexes.length + "…");
+            exportSlide(indexes[n]).catch(function () {}).then(function () {
+                n++;
+                setTimeout(next, 400);
+            });
+        }
+        next();
+    }
+
+    // --- Loading / opening ---
+
+    function loadWrapped(year) {
+        var key = year ? String(year) : "default";
+        if (wrappedCache[key]) {
+            wrappedYear = wrappedCache[key].year;
+            renderWrapped(wrappedCache[key]);
+            return;
+        }
+        wrappedMessage("Wrapping up your year…");
+        fetch("widgets.php?id=wrapped" + (year ? "&year=" + encodeURIComponent(year) : ""), { cache: "no-store" })
+            .then(function (res) { return res.json(); })
+            .then(function (payload) {
+                if (!payload || !payload.ok) {
+                    wrappedMessage("Couldn't load your Year in Review.");
+                    return;
+                }
+                wrappedCache[key] = payload.data;
+                wrappedCache[String(payload.data.year)] = payload.data;
+                wrappedYear = payload.data.year;
+                renderWrapped(payload.data);
+            })
+            .catch(function () {
+                wrappedMessage("Couldn't load your Year in Review.");
+            });
+    }
+
+    // The December banner opens the default (current) year; the year-round
+    // card names a finished year with data-wrapped-year.
+    function openWrapped(evt) {
+        if (!wrappedOverlay) return;
+        var asked = evt && evt.currentTarget ? Number(evt.currentTarget.getAttribute("data-wrapped-year")) || null : null;
+        wrappedOverlay.hidden = false;
+        document.body.classList.add("wrapped-open");
+        if (wrappedSlides.length > 1 && wrappedYear !== null && (asked === null || asked === wrappedYear)) {
+            showWrappedSlide(0);
+        } else {
+            loadWrapped(asked !== null ? asked : wrappedYear);
+        }
+    }
+
+    function closeWrapped() {
+        if (!wrappedOverlay || wrappedOverlay.hidden) return;
+        stopPreview();
+        wrappedOverlay.hidden = true;
+        document.body.classList.remove("wrapped-open");
+    }
+
+    if (wrappedOverlay) {
+        document.querySelectorAll("[data-wrapped-open]").forEach(function (btn) {
+            btn.addEventListener("click", openWrapped);
+        });
+        wrappedOverlay.querySelector("[data-wrapped-close]").addEventListener("click", closeWrapped);
+        wrappedOverlay.querySelector("[data-wrapped-prev]").addEventListener("click", function (evt) {
+            evt.stopPropagation();
+            showWrappedSlide(wrappedIndex - 1);
+        });
+        wrappedOverlay.querySelector("[data-wrapped-next]").addEventListener("click", function (evt) {
+            evt.stopPropagation();
+            showWrappedSlide(wrappedIndex + 1);
+        });
+        if (wrappedExportEl) {
+            wrappedExportEl.querySelector("[data-wrapped-save-one]").addEventListener("click", saveOne);
+            wrappedExportEl.querySelector("[data-wrapped-save-all]").addEventListener("click", saveAll);
+        }
+
+        // Tap anywhere on a slide: left third goes back, the rest goes forward.
+        wrappedSlidesEl.addEventListener("click", function (evt) {
+            if (evt.target.closest("select, label, button, a")) return;
+            var rect = wrappedSlidesEl.getBoundingClientRect();
+            showWrappedSlide(wrappedIndex + (evt.clientX - rect.left < rect.width / 3 ? -1 : 1));
+        });
+
+        var touchX = null;
+        wrappedSlidesEl.addEventListener("touchstart", function (evt) {
+            touchX = evt.touches[0].clientX;
+        }, { passive: true });
+        wrappedSlidesEl.addEventListener("touchend", function (evt) {
+            if (touchX === null) return;
+            var dx = evt.changedTouches[0].clientX - touchX;
+            touchX = null;
+            if (Math.abs(dx) > 50) {
+                evt.preventDefault(); // a swipe, not a tap — don't also fire the click handler
+                showWrappedSlide(wrappedIndex + (dx < 0 ? 1 : -1));
+            }
+        });
+
+        document.addEventListener("keydown", function (evt) {
+            if (wrappedOverlay.hidden) return;
+            if (evt.target && evt.target.tagName === "SELECT") return;
+            if (evt.key === "Escape") closeWrapped();
+            else if (evt.key === "ArrowRight" || evt.key === " ") { evt.preventDefault(); showWrappedSlide(wrappedIndex + 1); }
+            else if (evt.key === "ArrowLeft") { evt.preventDefault(); showWrappedSlide(wrappedIndex - 1); }
+        });
+    }
+
     // --- Hover-triggered "listen on Spotify / YouTube Music" on track rows ---
     // Lazy: looked up once per unique track on first hover, not for every
     // row up front, since most of the 16+ rows across both lists will never
@@ -1240,8 +2749,16 @@
             });
     }
 
+    // Track rows, plus rows elsewhere that opt in with data-listen-row
+    // (Forgotten Favourites) — those also load on tap, as phones don't hover.
     document.addEventListener("mouseover", function (evt) {
-        var row = evt.target.closest && evt.target.closest(".track-row");
+        var row = evt.target.closest && evt.target.closest(".track-row, [data-listen-row]");
+        if (row) {
+            loadHoverListenLinks(row);
+        }
+    });
+    document.addEventListener("click", function (evt) {
+        var row = evt.target.closest && evt.target.closest("[data-listen-row]");
         if (row) {
             loadHoverListenLinks(row);
         }

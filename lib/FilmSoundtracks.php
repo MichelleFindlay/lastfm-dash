@@ -150,7 +150,7 @@ class FilmSoundtracks
         return $film !== '' ? $film : null;
     }
 
-    private static function creditMatches(array $credits, string $artist): bool
+    public static function creditMatches(array $credits, string $artist): bool
     {
         $joined = '';
         foreach ($credits as $credit) {
@@ -169,7 +169,7 @@ class FilmSoundtracks
      * suffixes dropped — Last.fm often has "Song - Remastered 2011" where
      * MusicBrainz has the plain title.
      */
-    private static function normalizeTitle(string $title): string
+    public static function normalizeTitle(string $title): string
     {
         $title = str_replace(["\u{2018}", "\u{2019}", "\u{201C}", "\u{201D}"], ["'", "'", '"', '"'], $title);
         $title = preg_replace([
@@ -180,7 +180,7 @@ class FilmSoundtracks
         return strtolower(trim((string) $title));
     }
 
-    private static function escapePhrase(string $s): string
+    public static function escapePhrase(string $s): string
     {
         return str_replace(['\\', '"'], ['\\\\', '\\"'], $s);
     }
