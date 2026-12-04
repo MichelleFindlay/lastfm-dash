@@ -88,10 +88,11 @@ class Spotify
         $cacheFile = $this->cacheDir . '/' . $cacheKey . '.json';
         if (is_file($cacheFile) && (time() - filemtime($cacheFile)) < 2592000) {
             $cached = json_decode((string) file_get_contents($cacheFile), true);
-            // Matches cached before the explicit flag was added are refetched
-            // once rather than reported as not explicit for up to 30 days.
+            // Matches cached before the explicit flag / release year were
+            // added are refetched once rather than reported without them for
+            // up to 30 days.
             if (is_array($cached) && array_key_exists('found', $cached)
-                && (!$cached['found'] || array_key_exists('explicit', $cached['data'] ?? []))) {
+                && (!$cached['found'] || array_key_exists('year', $cached['data'] ?? []))) {
                 return $cached['found'] ? $cached['data'] : null;
             }
         }
@@ -123,6 +124,13 @@ class Spotify
                 'url' => $item['external_urls']['spotify'] ?? '',
                 'art' => $images[0]['url'] ?? '',
                 'explicit' => !empty($item['explicit']),
+                // Release year of the album this match came from — null for a
+                // compilation, whose year says nothing about the song itself.
+                // Often a remaster's year rather than the original's, so
+                // ReleaseYears only falls back to this when MusicBrainz has none.
+                'year' => ($item['album']['album_type'] ?? '') === 'compilation'
+                    ? null
+                    : (((int) substr((string) ($item['album']['release_date'] ?? ''), 0, 4)) ?: null),
             ];
         }
 

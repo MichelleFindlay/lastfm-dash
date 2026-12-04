@@ -41,10 +41,11 @@ class AppleMusic
         $cacheFile = $this->cacheDir . '/' . $cacheKey . '.json';
         if (is_file($cacheFile) && (time() - filemtime($cacheFile)) < 2592000) {
             $cached = json_decode((string) file_get_contents($cacheFile), true);
-            // Matches cached before the explicit flag was added are refetched
-            // once rather than reported as not explicit for up to 30 days.
+            // Matches cached before the explicit flag / release year were
+            // added are refetched once rather than reported without them for
+            // up to 30 days.
             if (is_array($cached) && array_key_exists('found', $cached)
-                && (!$cached['found'] || array_key_exists('explicit', $cached['data'] ?? []))) {
+                && (!$cached['found'] || array_key_exists('year', $cached['data'] ?? []))) {
                 return $cached['found'] ? $cached['data'] : null;
             }
         }
@@ -75,6 +76,9 @@ class AppleMusic
                     'art' => self::upscaleArtwork($item['artworkUrl100'] ?? ''),
                     // "explicit", "cleaned" (the edited version) or "notExplicit"
                     'explicit' => ($item['trackExplicitness'] ?? '') === 'explicit',
+                    // Year of this particular release (possibly a remaster) —
+                    // ReleaseYears' last resort after MusicBrainz and Spotify.
+                    'year' => ((int) substr((string) ($item['releaseDate'] ?? ''), 0, 4)) ?: null,
                 ];
                 break;
             }

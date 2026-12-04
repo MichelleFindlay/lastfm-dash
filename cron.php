@@ -19,7 +19,9 @@
  * Genre Breakdown additionally scores every distinct artist you've
  * scrobbled once tagged (no "Other" bucket, unlike the live sampled
  * fallback), so a separate batch each run fetches tags for artists that
- * don't have any cached yet. A large library can take many runs to fully
+ * don't have any cached yet, and another looks up release years (see
+ * lib/ReleaseYears.php) for Year in Review and the Time Machine widget.
+ * A large library can take many runs to fully
  * backfill either one; that's the point: each run does a small, fixed
  * amount of work instead of one huge one.
  *
@@ -48,11 +50,11 @@ if (function_exists('set_time_limit')) {
     @set_time_limit(300);
 }
 
-require __DIR__ . '/lib/LastFm.php';
-require __DIR__ . '/lib/Widgets.php';
-require __DIR__ . '/lib/WidgetCache.php';
-require __DIR__ . '/lib/WidgetRegistry.php';
-require __DIR__ . '/lib/LibrarySync.php';
+require_once __DIR__ . '/lib/LastFm.php';
+require_once __DIR__ . '/lib/Widgets.php';
+require_once __DIR__ . '/lib/WidgetCache.php';
+require_once __DIR__ . '/lib/WidgetRegistry.php';
+require_once __DIR__ . '/lib/LibrarySync.php';
 
 $isCli = PHP_SAPI === 'cli';
 
@@ -144,6 +146,27 @@ try {
     $failed[] = 'library_tags';
 }
 
+// Release years — looked up a bounded batch per run (MusicBrainz allows
+// about one request a second), this year's most-played tracks first so the
+// current Year in Review fills in soonest. Stops after 90 seconds whatever
+// the batch size, so the rest of this run still fits cron's time limit.
+try {
+    $releaseYears = new ReleaseYears(
+        __DIR__,
+        $config['github_repo'] ?? '',
+        new Spotify($config['spotify_client_id'] ?? '', $config['spotify_client_secret'] ?? ''),
+        new AppleMusic(__DIR__)
+    );
+    $yearBackfill = $releaseYears->backfill(
+        $library->tracksByImportance(LastFm::resolveTimezone($config['timezone'] ?? '')),
+        max(1, (int) ($config['release_year_lookups_per_run'] ?? 40)),
+        90
+    );
+    $refreshed[] = 'release_years';
+} catch (Throwable $e) {
+    $failed[] = 'release_years';
+}
+
 foreach (WidgetRegistry::SIMPLE_IDS as $id) {
     try {
         WidgetCache::remember($id, ['id' => $id], 900, $handlers[$id]);
@@ -191,6 +214,16 @@ foreach (['all_time', 'this_year', 'this_month', 'this_week', 'today'] as $perio
     }
 }
 
+// Year in Review — the default (latest) year, i.e. what the Wrapped button
+// opens with. Other years are built on demand when picked.
+try {
+    $_GET = ['id' => 'wrapped'];
+    WidgetCache::remember('wrapped', $_GET, 900, $handlers['wrapped']);
+    $refreshed[] = 'wrapped';
+} catch (Throwable $e) {
+    $failed[] = 'wrapped';
+}
+
 // Lifetime Stats — shown on the main page and used by the Distance widget.
 try {
     $lastfm->getInfo();
@@ -226,6 +259,10 @@ foreach ($importBackfill ?? [] as $id => $r) {
 
 if (isset($tagBackfill)) {
     $summary .= sprintf(' — artist tags: +%d this run (%d distinct artists)', $tagBackfill['tagged'], $tagBackfill['total_artists']);
+}
+
+if (isset($yearBackfill)) {
+    $summary .= sprintf(' — release years: +%d looked up this run, %d known, %d still to look up', $yearBackfill['looked_up'], $yearBackfill['known'], $yearBackfill['pending']);
 }
 
 respond($summary, $failed ? 500 : 200);

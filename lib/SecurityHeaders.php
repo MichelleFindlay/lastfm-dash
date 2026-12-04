@@ -33,12 +33,14 @@ class SecurityHeaders
         // visibility with style="display:none" attributes; scripts are
         // nonce-only, which is the part that matters against XSS. img-src
         // allows any https host since album art comes from Last.fm,
-        // Spotify, Apple, Deezer and Wikipedia CDNs.
+        // Spotify, Apple, Deezer and Wikipedia CDNs. media-src allows only
+        // Deezer's CDN, for Wrapped's 30-second song previews.
         self::send(implode('; ', [
             "default-src 'self'",
             "script-src 'self' 'nonce-" . self::nonce() . "'",
             "style-src 'self' 'unsafe-inline'",
             "img-src 'self' https: data:",
+            "media-src 'self' https://*.dzcdn.net",
             "connect-src 'self'",
             "object-src 'none'",
             "base-uri 'self'",

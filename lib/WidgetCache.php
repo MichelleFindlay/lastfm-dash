@@ -31,7 +31,7 @@ class WidgetCache
         if (!is_dir($dir)) {
             @mkdir($dir, 0775, true);
         }
-        @file_put_contents($cacheFile, json_encode($result));
+        @file_put_contents($cacheFile, json_encode($result, JSON_INVALID_UTF8_SUBSTITUTE));
 
         return $result;
     }

@@ -63,6 +63,21 @@ return [
     // backfillArtistTags(). Heaviest-played artists are tagged first.
     'library_tag_backfill_per_run' => 50,
 
+    // How many tracks cron.php looks up an original release year for per
+    // run (see lib/ReleaseYears.php) — used by Year in Review ("Wrapped")
+    // and the Decade Mix widget. MusicBrainz first (about one request a
+    // second, so 40 takes roughly 45 seconds), then Spotify / Apple Music as
+    // fallbacks. This year's most-played tracks go first. Each run stops
+    // after 90 seconds of lookups regardless, to stay within cron's limit.
+    'release_year_lookups_per_run' => 40,
+
+    // How many songs Forgotten Favourites lists (lib/HistoryWidgets.php).
+    'forgotten_limit' => 10,
+
+    // Which names Wrapped's "song of each season" slide uses: 'north'
+    // (Dec–Feb is winter) or 'south' (Dec–Feb is summer).
+    'hemisphere' => 'north',
+
     // Import + live listening from other scrobble services (optional) —
     // see lib/ScrobbleSources.php and "Importing from ListenBrainz /
     // Libre.fm" in README.md. Set a username to enable that service:

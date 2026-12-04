@@ -2,6 +2,9 @@
 
 require_once __DIR__ . '/GrammyAwards.php';
 require_once __DIR__ . '/Certifications.php';
+require_once __DIR__ . '/ReleaseYears.php';
+require_once __DIR__ . '/YearInReview.php';
+require_once __DIR__ . '/HistoryWidgets.php';
 
 /**
  * Builds the id => compute-closure map for every widget endpoint. Shared
@@ -28,6 +31,10 @@ class WidgetRegistry
         'bpm',
         'before_famous',
         'obscurity',
+        'decade_mix',
+        'on_this_day',
+        'forgotten',
+        'genre_drift',
     ];
 
     public static function handlers(LastFm $lastfm, Widgets $widgets, array $config, LibrarySync $library): array
@@ -36,6 +43,8 @@ class WidgetRegistry
         $appleMusic = new AppleMusic(__DIR__ . '/..');
         $grammyAwards = new GrammyAwards(__DIR__ . '/..');
         $certifications = new Certifications(__DIR__ . '/..', $config['github_repo'] ?? '');
+        $yearInReview = self::yearInReview($lastfm, $config, $library, $spotify, $appleMusic);
+        $history = new HistoryWidgets($library, $lastfm, $config);
 
         return [
             'listening_clock' => fn() => $widgets->listeningClock(),
@@ -46,6 +55,18 @@ class WidgetRegistry
             'bpm'             => fn() => $widgets->bpmPulse(),
             'before_famous'   => fn() => $widgets->beforeFamous(),
             'obscurity'       => fn() => $widgets->obscurityIndex(),
+            'decade_mix'      => fn() => $yearInReview->decadeMix(),
+            'on_this_day'     => fn() => $history->onThisDay(),
+            'forgotten'       => fn() => $history->forgottenFavourites(),
+            'genre_drift'     => fn() => $history->genreDrift(),
+            // Not on the page — only the MCP server's widget_release_years tool asks for it.
+            'release_years'   => fn() => $yearInReview->timeMachine(),
+            // Year in Review — ?year=YYYY, defaulting to the latest covered year.
+            'wrapped'         => function () use ($yearInReview) {
+                $year = (int) ($_GET['year'] ?? 0);
+
+                return $yearInReview->build($year > 0 ? $year : $yearInReview->defaultYear());
+            },
             'genre'           => function () use ($lastfm, $library, $config) {
                 $period = LastFm::validUiPeriod($_GET['period'] ?? '');
                 $tz = LastFm::resolveTimezone($config['timezone'] ?? '');
@@ -111,5 +132,15 @@ class WidgetRegistry
                 return ['available' => !empty($items), 'period' => $period, 'panel' => $panel, 'tracks' => $items];
             },
         ];
+    }
+
+    /** Shared by handlers() and cron.php, which also uses it to pick which year to pre-warm. */
+    public static function yearInReview(LastFm $lastfm, array $config, LibrarySync $library, ?Spotify $spotify = null, ?AppleMusic $appleMusic = null): YearInReview
+    {
+        $spotify = $spotify ?? new Spotify($config['spotify_client_id'] ?? '', $config['spotify_client_secret'] ?? '');
+        $appleMusic = $appleMusic ?? new AppleMusic(__DIR__ . '/..');
+        $releaseYears = new ReleaseYears(__DIR__ . '/..', $config['github_repo'] ?? '', $spotify, $appleMusic);
+
+        return new YearInReview($library, $releaseYears, $lastfm, $config, $spotify->isConfigured() ? $spotify : null, $appleMusic);
     }
 }
