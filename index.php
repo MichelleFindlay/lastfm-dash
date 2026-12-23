@@ -337,7 +337,7 @@ if (!empty($config['github_repo'])) {
             <code>listenbrainz_username</code>, or <code>librefm_username</code>.
         </div>
     <?php elseif ($apiError): ?>
-        <div class="error-banner">
+        <div class="error-banner" data-api-error>
             Couldn't reach <?= e(implode(' / ', array_merge($lastfmConfigured ? ['Last.fm'] : [], array_map(fn($s) => $s->label(), $importSources)))) ?>,
             or no scrobbles were found yet. Check the usernames<?= $lastfmConfigured ? ' and API key' : '' ?> in
             <code>config.php</code>.

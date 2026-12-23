@@ -439,6 +439,12 @@
             return;
         }
 
+        // The page's "Couldn't reach…" banner comes from a failed first
+        // fetch at render time; a poll that brings back a track proves the
+        // source is fine, so drop it rather than leave a stale error up.
+        var apiError = document.querySelector("[data-api-error]");
+        if (apiError) apiError.remove();
+
         setText(els.name, track.name);
         setText(els.artist, track.artist);
         setText(els.album, track.album);

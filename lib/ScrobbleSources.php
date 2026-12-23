@@ -482,6 +482,8 @@ final class ListenBrainzSource implements ScrobbleSource
     {
         $tracks = [];
 
+        // Separate attempts: a slow or failed playing-now shouldn't throw
+        // away the recent listens (or vice versa).
         try {
             $playing = $this->cachedGet('playing-now', [], $ttl);
             $listen = $playing['listens'][0] ?? null;
@@ -493,7 +495,11 @@ final class ListenBrainzSource implements ScrobbleSource
                     $tracks[] = ScrobbleSources::lastfmShaped($artist, $track, (string) ($meta['release_name'] ?? ''), null, '', self::coverArt($listen));
                 }
             }
+        } catch (Throwable $e) {
+            // No live track right now; recent listens below still fill the card.
+        }
 
+        try {
             $recent = $this->cachedGet('listens', ['count' => max(1, $limit)], $ttl);
             foreach ($recent['listens'] ?? [] as $l) {
                 $s = self::toScrobble($l);
@@ -726,7 +732,18 @@ final class ListenBrainzSource implements ScrobbleSource
             }
         }
 
-        $payload = $this->get($path, $query, self::LIVE_TIMEOUT);
+        try {
+            $payload = $this->get($path, $query, self::LIVE_TIMEOUT);
+        } catch (Throwable $e) {
+            // A stale copy beats an empty card: fall back to the last good
+            // response if there is one. With none (a cold cache, as on a
+            // fresh install's first page load), try once more before failing.
+            $stale = is_file($cacheFile) ? json_decode((string) file_get_contents($cacheFile), true) : null;
+            if (is_array($stale)) {
+                return $stale;
+            }
+            $payload = $this->get($path, $query, self::LIVE_TIMEOUT);
+        }
 
         if ($ttl > 0) {
             @file_put_contents($cacheFile, json_encode($payload));
